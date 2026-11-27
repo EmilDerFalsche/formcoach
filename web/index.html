@@ -51,12 +51,18 @@
       </div>
     </header>
 
-    <!-- Begrüßung + Streak -->
-    <section class="greet" id="streak">
-      <h1 id="st-head">Schön, dass du da bist.</h1>
-      <p class="st-hint" id="st-hint"></p>
+    <!-- Streak (wie Entwurf A): Zahl, Rekord, 7 Tage als Kästchen -->
+    <section class="streak-a" id="streak">
+      <div class="sa-top">
+        <div class="sa-num"><b id="st-count">0</b><span id="st-label">Tage in Folge</span></div>
+        <div class="sa-side">
+          <span id="st-best"></span>
+          <span id="ps-line"><b id="ps-sets">0</b> Sätze · <b id="ps-reps">0</b> Wdh.<br />Schnitt <b id="ps-score">–</b></span>
+          <span class="sync-badge" id="history-source"></span>
+        </div>
+      </div>
       <div class="st-week" id="st-week" aria-label="Letzte 7 Tage"></div>
-      <p class="st-meta"><span id="st-best"></span><span id="ps-line"><b id="ps-sets">0</b> Sätze · <b id="ps-reps">0</b> Wiederholungen · Schnitt <b id="ps-score">–</b></span><span class="sync-badge" id="history-source"></span></p>
+      <p class="st-hint" id="st-hint"></p>
     </section>
 
     <!-- Übungen: Antippen = Training mit genau dieser Übung; Reihenfolge = zuletzt genutzt, Fokus vorne -->

@@ -313,21 +313,25 @@ em { font-style: italic; }
 .text-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .text-btn:active { color: var(--text); }
 
-/* Begrüßung + Streak */
-.greet { padding: 18px 0 22px; }
-.greet h1 { font-size: clamp(1.75rem, 8vw, 2.1rem); line-height: 1.15; }
-.greet h1 em { color: var(--accent); }
-.greet.risk h1 em { color: var(--mid); }
-.st-hint { color: var(--muted); margin-top: 8px; }
-.st-week { display: flex; justify-content: space-between; max-width: 340px; margin: 20px 0 0; }
-.st-day { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: .75rem; color: var(--faint); }
-.st-day i { width: 30px; height: 30px; border-radius: 50%; border: 1.5px solid var(--line-2); }
-.st-day.done i { background: var(--accent); border-color: var(--accent); }
-.st-day.today { color: var(--text); }
-.st-day.today:not(.done) i { border-style: dashed; border-color: var(--text); }
-.st-meta { margin-top: 18px; color: var(--muted); font-size: .85rem; }
-.st-meta b { color: var(--text); font-weight: 600; }
-.st-meta .sync-badge { margin: 0; font-size: inherit; font-weight: 400; }
+/* Streak (aus Entwurf A) */
+.streak-a { padding: 14px 0 22px; }
+.sa-top { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
+.sa-num { display: flex; align-items: baseline; gap: 8px; }
+.sa-num b { font: 700 3.6rem/0.9 var(--serif); font-variant-numeric: tabular-nums; }
+.sa-num span { color: var(--muted); font-size: 1.05rem; white-space: nowrap; }
+.sa-side span { white-space: nowrap; }
+.streak-a.on .sa-num b { color: var(--accent); }
+.sa-side { display: flex; flex-direction: column; align-items: flex-end; text-align: right; color: var(--muted); font-size: .8rem; line-height: 1.45; }
+.sa-side b { color: var(--text); font-weight: 600; }
+.sa-side .sync-badge { margin: 0; font-size: inherit; font-weight: 400; }
+.streak-a .st-week { display: grid; grid-template-columns: repeat(7, 1fr); margin-top: 14px; border: 1px solid var(--line-2); }
+.streak-a .st-week div { padding: 8px 0 7px; text-align: center; font-size: .78rem; color: var(--muted); border-right: 1px solid var(--line-2); }
+.streak-a .st-week div:last-child { border-right: 0; }
+.streak-a .st-week .x { background: var(--text); color: var(--bg); font-weight: 600; }
+.streak-a .st-week .t { outline: 2px solid var(--accent); outline-offset: -2px; color: var(--text); }
+.streak-a .st-week .x.t { color: var(--bg); }
+.streak-a .st-hint { margin-top: 10px; color: var(--muted); font-size: .9rem; }
+.streak-a.risk .st-hint { color: var(--mid); }
 
 /* Übungsliste */
 .ex-list { border-top: 1px solid var(--border); }

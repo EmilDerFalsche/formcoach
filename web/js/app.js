@@ -673,36 +673,22 @@ const bg = (el, url) => { if (url) el.style.backgroundImage = `url("${url}")`; }
 const ownCovers = {};
 
 const WEEKDAYS = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
-const NUM_WORDS = ["null", "ein", "zwei", "drei", "vier", "fünf", "sechs", "sieben", "acht", "neun", "zehn", "elf", "zwölf"];
-const numWord = (n) => NUM_WORDS[n] ?? String(n);
-const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 function renderStreak(items) {
   const s = computeStreak(items);
-  const n = s.current;
-  let head, hint;
-  if (!items.length) {
-    head = `Schön, dass du da bist. <em>Leg los.</em>`;
-    hint = "Jeden Tag ein Satz, so wächst dein Streak.";
-  } else if (s.today) {
-    head = n > 1 ? `${cap(numWord(n))} Tage am Stück. <em>Gut gemacht.</em>` : `Heute trainiert. <em>Gut gemacht.</em>`;
-    hint = n > 1 ? "Für heute bist du fertig. Morgen geht's weiter." : "Mach morgen weiter, dann wächst dein Streak.";
-  } else if (s.atRisk) {
-    head = n > 1 ? `${cap(numWord(n))} Tage am Stück. <em>Bleib dran.</em>` : `Gestern trainiert. <em>Bleib dran.</em>`;
-    hint = n + 1 <= 12 ? `Ein Satz heute reicht, damit es ${numWord(n + 1).replace(/^ein$/, "eins")} werden.` : `Ein Satz heute reicht, damit es ${n + 1} Tage werden.`;
-  } else {
-    head = `Neuer Tag, <em>neuer Anlauf.</em>`;
-    hint = "Ein Satz heute startet deinen Streak.";
-  }
   const box = $("streak");
   box.classList.toggle("on", s.today);
   box.classList.toggle("risk", s.atRisk);
-  $("st-head").innerHTML = head;
-  $("st-hint").textContent = hint;
-  $("st-best").textContent = s.best > 1 ? `Rekord: ${s.best} Tage · ` : "";
+  $("st-count").textContent = s.current;
+  $("st-label").textContent = s.current === 1 ? "Tag in Folge" : "Tage in Folge";
+  $("st-best").textContent = s.best > 1 ? `Rekord ${s.best} Tage` : "";
+  $("st-hint").textContent = !items.length ? "Jeden Tag ein Satz, so wächst dein Streak."
+    : s.today ? "Heute erledigt. Morgen geht's weiter."
+    : s.atRisk ? "Heute fehlt noch ein Satz, sonst ist dein Streak morgen weg."
+    : "Ein Satz heute startet einen neuen Streak.";
   const now = new Date();
   $("st-week").innerHTML = s.week.map((done, i) => {
     const d = new Date(now); d.setDate(now.getDate() + i - 6);
-    return `<span class="st-day ${done ? "done" : ""} ${i === 6 ? "today" : ""}"><i></i>${i === 6 ? "Heute" : WEEKDAYS[d.getDay()]}</span>`;
+    return `<div class="${done ? "x" : ""} ${i === 6 ? "t" : ""}">${WEEKDAYS[d.getDay()]}</div>`;
   }).join("");
 }
 
