@@ -1072,5 +1072,19 @@ if (new URLSearchParams(location.search).has("debug")) {
   window.__formcoach = { renderResult, summarize, show, cloud, buildWorkout, saveWorkout, renderHistory, openAccount, exerciseOf };
 }
 if ("serviceWorker" in navigator && location.protocol !== "file:") {
-  navigator.serviceWorker.register("sw.js").catch(() => {});
+  navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then((r) => {
+    r.update();
+    // Handy holt die App oft nur aus dem Hintergrund zurück → auch dann nach Updates schauen
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") r.update().catch(() => {}); });
+  }).catch(() => {});
+  // Neue Version übernommen → einmal neu laden, damit alle Dateien zusammenpassen (nicht mitten im Satz)
+  if (navigator.serviceWorker.controller) {
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (reloaded) return;
+      const doReload = () => { if (!reloaded) { reloaded = true; location.reload(); } };
+      if (!running) doReload();
+      else { const id = setInterval(() => { if (!running) { clearInterval(id); doReload(); } }, 1000); }
+    });
+  }
 }

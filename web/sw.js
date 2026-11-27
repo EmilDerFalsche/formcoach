@@ -1,7 +1,7 @@
 // Service Worker: App offline nutzbar machen.
 // - App-Dateien: network-first mit Timeout (Updates kommen sofort, bei schlechtem Netz greift der Cache)
 // - MediaPipe (CDN, versioniert, ~10 MB): cache-first in eigenem Cache, der App-Updates überlebt
-const CACHE = "formcoach-v20";
+const CACHE = "formcoach-v21";
 const CDN_CACHE = "formcoach-cdn-v1";
 const SHELL = [
   "./", "index.html", "styles.css", "manifest.json", "icon.svg",
@@ -12,7 +12,8 @@ const SHELL = [
 const NETWORK_TIMEOUT_MS = 3000;
 
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // cache: "reload" = am Browser-Cache vorbei, damit keine veralteten Dateien in die neue Version geraten
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: "reload" })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (e) => {
@@ -30,7 +31,8 @@ function networkFirst(req) {
     let settled = false;
     const fromCache = () => caches.match(req, { ignoreSearch: true }).then((hit) => hit && !settled && ((settled = true), resolve(hit)));
     const timer = setTimeout(fromCache, NETWORK_TIMEOUT_MS);
-    fetch(req)
+    // "no-cache": beim Server nachfragen statt eine bis zu 10 Min. alte Kopie aus dem Browser-Cache zu nehmen
+    fetch(req.url, { cache: "no-cache", credentials: "same-origin" })
       .then((res) => {
         clearTimeout(timer);
         if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
