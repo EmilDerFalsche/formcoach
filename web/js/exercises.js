@@ -368,10 +368,17 @@ const PHOTOS = {
   tennis: "n9RZ0dCunpY",
 };
 export const photoUrl = (exId, w = 400) => (PHOTOS[exId] ? `https://unsplash.com/photos/${PHOTOS[exId]}/download?w=${w}` : null);
+/** Tennis vorübergehend ausgeblendet (z. B. für Präsentationen). Auf true setzen, um es wieder anzuzeigen –
+ *  der komplette Tennis-Code bleibt erhalten. */
+export const TENNIS_ENABLED = false;
+/** Ist diese Übung (id wie "squat" oder "tennis_forehand") gerade in der App sichtbar? */
+export const isEnabledEx = (id) => TENNIS_ENABLED || !String(id).startsWith("tennis");
+
 /** Karten auf der Startseite: Tennis ist EINE Karte, die Schlagart wird erst beim Start gewählt */
-export const HOME_EXERCISES = [
+const ALL_HOME_EXERCISES = [
   { id: "squat", label: "Kniebeuge", ex: ["squat"], sel: { exercise: "squat" } },
   { id: "pushup", label: "Liegestütz", ex: ["pushup"], sel: { exercise: "pushup" } },
   { id: "tennis", label: "Tennis", ex: ["tennis_forehand", "tennis_backhand", "tennis_serve"], sel: { exercise: "tennis" } },
 ];
+export const HOME_EXERCISES = ALL_HOME_EXERCISES.filter((g) => isEnabledEx(g.id));
 export const groupOf = (exId) => HOME_EXERCISES.find((g) => g.ex.includes(exId))?.id ?? exId;

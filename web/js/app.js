@@ -5,7 +5,7 @@ import { TENNIS_T } from "./tennisAnalyzer.js";
 import { SquatClassifier } from "./classifier.js";
 import { ML_LABEL_TEXT, Voice, repCue, summarize } from "./feedback.js";
 import { Cloud, uuid } from "./cloud.js";
-import { EXERCISES, exerciseOf, photoUrl, HOME_EXERCISES, groupOf } from "./exercises.js";
+import { EXERCISES, exerciseOf, photoUrl, HOME_EXERCISES, groupOf, TENNIS_ENABLED, isEnabledEx } from "./exercises.js";
 import { FrameRing, saveSnaps, loadSnaps } from "./snapshots.js";
 import { computeStreak } from "./streak.js";
 
@@ -34,6 +34,9 @@ let videoInfo = null;             // Diagnose der Video-Analyse (für Export und
 const sel = { exercise: "squat", stroke: "serve", hand: "R" };
 let focusId = null; // angepinnte Übung (steht auf der Startseite immer vorne)
 const selectedEx = () => exerciseOf(sel.exercise === "tennis" ? `tennis_${sel.stroke}` : sel.exercise);
+
+// ausgeblendete Übungen (Tennis) aus der Auswahl entfernen
+if (!TENNIS_ENABLED) document.querySelectorAll('#ex-chips .chip[data-ex="tennis"]').forEach((c) => c.remove());
 
 function renderPicker() {
   document.querySelectorAll("#ex-chips .chip").forEach((c) => {
@@ -69,8 +72,8 @@ function loadSettings() {
     if ("gesture" in s) $("opt-gesture").checked = s.gesture;
     if ("ml2" in s) $("opt-ml").checked = s.ml2; // alter Schlüssel "ml" bewusst ignoriert (jetzt standardmäßig aus)
     if (s.model) $("opt-model").value = s.model;
-    if (["squat", "pushup", "tennis"].includes(s.exercise)) sel.exercise = s.exercise;
-    if (["squat", "pushup", "tennis"].includes(s.focus)) focusId = s.focus;
+    if (["squat", "pushup", "tennis"].includes(s.exercise) && isEnabledEx(s.exercise)) sel.exercise = s.exercise;
+    if (["squat", "pushup", "tennis"].includes(s.focus) && isEnabledEx(s.focus)) focusId = s.focus;
     if (["serve", "forehand", "backhand"].includes(s.stroke)) sel.stroke = s.stroke;
     if (s.hand === "L" || s.hand === "R") sel.hand = s.hand;
     if (s.slowmo) $("opt-slowmo").value = s.slowmo;
@@ -692,7 +695,8 @@ function renderStreak(items) {
 async function renderHistory() {
   let res;
   try { res = await cloud.listWorkouts(); } catch (e) { console.warn(e); return; }
-  const { source, items } = res;
+  const { source } = res;
+  const items = res.items.filter((i) => isEnabledEx(i.exercise)); // ausgeblendete Übungen (Tennis) nicht anzeigen
   homeItems = items;
   const badge = $("history-source");
   badge.className = `sync-badge ${source === "cloud" ? "cloud" : ""}`;
@@ -750,6 +754,8 @@ function orderedGroups() {
 function renderHomeCards() {
   const lv = $("level-row");
   lv.innerHTML = "";
+  lv.style.setProperty("--cols", HOME_EXERCISES.length);
+  lv.classList.toggle("two", HOME_EXERCISES.length === 2);
   const order = orderedGroups();
   const avg = (arr) => (arr.length ? Math.round(arr.reduce((s, i) => s + i.avg_score, 0) / arr.length) : null);
   for (const h of order) {
@@ -896,7 +902,7 @@ async function renderAccount() {
   const pending = cloud.pendingCount();
   $("acc-sync").textContent = pending ? `${pending} Satz/Sätze warten auf Upload` : navigator.onLine ? "Alles synchronisiert ✓" : "Offline";
 
-  const { items } = await cloud.listWorkouts();
+  const items = (await cloud.listWorkouts()).items.filter((i) => isEnabledEx(i.exercise));
   const scored = items.filter((i) => typeof i.avg_score === "number");
   $("st-sets").textContent = items.length;
   $("st-reps").textContent = items.reduce((s, i) => s + (i.rep_count || 0), 0);
