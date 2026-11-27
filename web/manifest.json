@@ -1,13 +1,13 @@
 {
-  "name": "FormCoach – Technik-Analyse",
-  "short_name": "FormCoach",
+  "name": "Formcoach",
+  "short_name": "Formcoach",
   "description": "Technik-Analyse für Kniebeugen und Liegestütze mit der Handykamera (MediaPipe).",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#000000",
-  "theme_color": "#000000",
+  "background_color": "#141311",
+  "theme_color": "#141311",
   "lang": "de",
   "icons": [
     { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }

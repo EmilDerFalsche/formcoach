@@ -1,7 +1,7 @@
 // Service Worker: App offline nutzbar machen.
 // - App-Dateien: network-first mit Timeout (Updates kommen sofort, bei schlechtem Netz greift der Cache)
 // - MediaPipe (CDN, versioniert, ~10 MB): cache-first in eigenem Cache, der App-Updates überlebt
-const CACHE = "formcoach-v21";
+const CACHE = "formcoach-v22";
 const CDN_CACHE = "formcoach-cdn-v1";
 const SHELL = [
   "./", "index.html", "styles.css", "manifest.json", "icon.svg",
@@ -24,7 +24,8 @@ self.addEventListener("activate", (e) => {
   );
 });
 
-const isCdn = (url) => url.host.endsWith("jsdelivr.net") || url.host === "storage.googleapis.com" || url.host.endsWith("unsplash.com");
+const isCdn = (url) => url.host.endsWith("jsdelivr.net") || url.host === "storage.googleapis.com" || url.host.endsWith("unsplash.com")
+  || url.host === "fonts.googleapis.com" || url.host === "fonts.gstatic.com"; // Schriften auch offline
 
 function networkFirst(req) {
   return new Promise((resolve) => {

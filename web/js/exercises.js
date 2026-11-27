@@ -208,7 +208,7 @@ export const EXERCISES = {
     metricLines: (r, view) => {
       const m = r.metrics;
       return [
-        fin(m.depth) && `Tiefe: ${m.depth >= 0 ? "unter parallel ✓" : `${Math.round(-m.depth * 100)} % über parallel`}`,
+        fin(m.depth) && `Tiefe: ${m.depth >= 0 ? "unter parallel, gut" : `${Math.round(-m.depth * 100)} % über parallel`}`,
         fin(m.kneeMin) && `Min. Kniewinkel: ${deg(m.kneeMin)}`,
         view !== "front" && fin(m.trunk) && `Oberkörper-Vorlage: ${deg(m.trunk)}`,
         view !== "side" && fin(m.kneeRatio) && `Knie-/Fußbreite: ${Math.round(m.kneeRatio * 100)} % des Stands`,
@@ -236,7 +236,7 @@ export const EXERCISES = {
       return [
         fin(m.minElbow) && `Ellbogen unten: ${deg(m.minElbow)} (Ziel ≤ 90–100°)`,
         fin(m.topElbow) && `Ellbogen oben: ${deg(m.topElbow)}`,
-        fin(m.hipDev) && `Hüfte: ${Math.abs(m.hipDev) < 0.045 ? "in Linie ✓" : m.hipDev > 0 ? `${Math.round(m.hipDev * 100)} % durchgehangen` : `${Math.round(-m.hipDev * 100)} % zu hoch`}`,
+        fin(m.hipDev) && `Hüfte: ${Math.abs(m.hipDev) < 0.045 ? "in Linie, gut" : m.hipDev > 0 ? `${Math.round(m.hipDev * 100)} % durchgehangen` : `${Math.round(-m.hipDev * 100)} % zu hoch`}`,
         fin(m.descentSec) && `Absenken: ${m.descentSec.toFixed(1)} s · gesamt ${m.durationSec.toFixed(1)} s`,
       ];
     },

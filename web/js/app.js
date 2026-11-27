@@ -450,7 +450,7 @@ function onRep(rep) {
     highlight = { joints: rep.issues.flatMap((i) => ex.joints[i.key] ?? []), until: performance.now() + 1800, good: false };
   } else {
     fb.className = "feedback good show";
-    fb.innerHTML = `<b>${ex.tennis ? "Guter Schlag ✓" : "Saubere Wiederholung ✓"}</b>`;
+    fb.innerHTML = `<b>${ex.tennis ? "Guter Schlag" : "Saubere Wiederholung"}</b>`;
     highlight = { joints: [], until: performance.now() + 1200, good: true };
   }
   if (navigator.vibrate) navigator.vibrate(rep.issues.length ? [60, 60, 60] : 40);
@@ -639,7 +639,7 @@ async function saveWorkout(row) {
   const after = computeStreak(homeItems);
   // erster Satz des Tages → Streak wächst
   if (!before.today && after.today) {
-    toast(after.current > 1 ? `🔥 Streak: ${after.current} Tage – weiter so!` : "🔥 Streak gestartet – komm morgen wieder!");
+    toast(after.current > 1 ? `Streak: ${after.current} Tage am Stück. Weiter so.` : "Streak gestartet. Komm morgen wieder.");
   }
 }
 
@@ -673,23 +673,45 @@ const bg = (el, url) => { if (url) el.style.backgroundImage = `url("${url}")`; }
 const ownCovers = {};
 
 const WEEKDAYS = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
+const NUM_WORDS = ["null", "ein", "zwei", "drei", "vier", "fünf", "sechs", "sieben", "acht", "neun", "zehn", "elf", "zwölf"];
+const numWord = (n) => NUM_WORDS[n] ?? String(n);
+const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 function renderStreak(items) {
   const s = computeStreak(items);
+  const n = s.current;
+  let head, hint;
+  if (!items.length) {
+    head = `Schön, dass du da bist. <em>Leg los.</em>`;
+    hint = "Jeden Tag ein Satz, so wächst dein Streak.";
+  } else if (s.today) {
+    head = n > 1 ? `${cap(numWord(n))} Tage am Stück. <em>Gut gemacht.</em>` : `Heute trainiert. <em>Gut gemacht.</em>`;
+    hint = n > 1 ? "Für heute bist du fertig. Morgen geht's weiter." : "Mach morgen weiter, dann wächst dein Streak.";
+  } else if (s.atRisk) {
+    head = n > 1 ? `${cap(numWord(n))} Tage am Stück. <em>Bleib dran.</em>` : `Gestern trainiert. <em>Bleib dran.</em>`;
+    hint = n + 1 <= 12 ? `Ein Satz heute reicht, damit es ${numWord(n + 1).replace(/^ein$/, "eins")} werden.` : `Ein Satz heute reicht, damit es ${n + 1} Tage werden.`;
+  } else {
+    head = `Neuer Tag, <em>neuer Anlauf.</em>`;
+    hint = "Ein Satz heute startet deinen Streak.";
+  }
   const box = $("streak");
   box.classList.toggle("on", s.today);
   box.classList.toggle("risk", s.atRisk);
-  $("st-count").textContent = s.current;
-  $("st-label").textContent = s.current === 1 ? "Tag Streak" : "Tage Streak";
-  $("st-best").textContent = s.best > 1 ? `Rekord ${s.best}` : "";
+  $("st-head").innerHTML = head;
+  $("st-hint").textContent = hint;
+  $("st-best").textContent = s.best > 1 ? `Rekord: ${s.best} Tage · ` : "";
   const now = new Date();
   $("st-week").innerHTML = s.week.map((done, i) => {
     const d = new Date(now); d.setDate(now.getDate() + i - 6);
     return `<span class="st-day ${done ? "done" : ""} ${i === 6 ? "today" : ""}"><i></i>${i === 6 ? "Heute" : WEEKDAYS[d.getDay()]}</span>`;
   }).join("");
-  $("st-hint").textContent = s.today ? "Heute erledigt ✓ – morgen geht's weiter."
-    : s.atRisk ? "Heute noch einen Satz machen, um deinen Streak zu halten."
-    : items.length ? "Mach heute einen Satz, um einen neuen Streak zu starten."
-    : "Jeden Tag ein Satz – so wächst dein Streak.";
+}
+
+/** "heute", "gestern", "vorgestern" oder "am 24.11." */
+function relDay(iso) {
+  const d = new Date(iso), t = new Date();
+  const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(t) - day(d)) / 86400000);
+  return diff === 0 ? "heute" : diff === 1 ? "gestern" : diff === 2 ? "vorgestern" : `am ${d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" })}`;
 }
 
 async function renderHistory() {
@@ -700,7 +722,7 @@ async function renderHistory() {
   homeItems = items;
   const badge = $("history-source");
   badge.className = `sync-badge ${source === "cloud" ? "cloud" : ""}`;
-  badge.textContent = source === "cloud" ? "☁ synchronisiert" : source === "cache" ? "offline" : cloud.enabled && items.length ? "nur auf diesem Gerät gespeichert" : "";
+  badge.textContent = source === "cloud" ? " · synchronisiert" : source === "cache" ? " · offline" : cloud.enabled && items.length ? " · nur auf diesem Gerät" : "";
 
   // Profilkopf
   const scored = items.filter((i) => typeof i.avg_score === "number");
@@ -708,9 +730,7 @@ async function renderHistory() {
   $("ps-reps").textContent = items.reduce((s, i) => s + (i.rep_count || 0), 0);
   const last10 = scored.slice(0, 10);
   $("ps-score").textContent = last10.length ? Math.round(last10.reduce((s, i) => s + i.avg_score, 0) / last10.length) : "–";
-  const email = cloud.user?.email;
-  $("p-avatar").textContent = email ? email[0].toUpperCase() : "F";
-  $("p-name").textContent = email ? email.split("@")[0] : "Dein Training";
+  $("ps-line").hidden = !items.length;
   renderStreak(items);
 
   // Raster
@@ -750,32 +770,33 @@ function orderedGroups() {
     (b.id === focusId) - (a.id === focusId) || lastIdx(a) - lastIdx(b) || HOME_EXERCISES.indexOf(a) - HOME_EXERCISES.indexOf(b));
 }
 
-/** Übungskarten (Foto = eigenes Standbild, sonst Übungsfoto) */
+/** Übungsliste (kleines Foto = eigenes Standbild, sonst Übungsfoto) */
 function renderHomeCards() {
   const lv = $("level-row");
   lv.innerHTML = "";
-  lv.style.setProperty("--cols", HOME_EXERCISES.length);
-  lv.classList.toggle("two", HOME_EXERCISES.length === 2);
   const order = orderedGroups();
   const avg = (arr) => (arr.length ? Math.round(arr.reduce((s, i) => s + i.avg_score, 0) / arr.length) : null);
   for (const h of order) {
     const sets = homeItems.filter((i) => h.ex.includes(i.exercise) && typeof i.avg_score === "number");
     const now = avg(sets.slice(0, 10)), before = avg(sets.slice(10, 20));
     const last = homeItems.find((i) => h.ex.includes(i.exercise));
-    const sub = h.id === "tennis" && last ? `zuletzt ${exerciseOf(last.exercise).name.split("· ")[1]}` : sets.length ? `${sets.length}× trainiert` : "noch nicht trainiert";
+    const lastText = last ? `zuletzt ${relDay(last.performed_at)}, ${last.rep_count} ${exerciseOf(last.exercise).unit.short}` : "noch nicht ausprobiert";
+    const sub = h.id === "tennis" && last ? `${exerciseOf(last.exercise).name.split("· ")[1]}, ${lastText}` : lastText;
     const focused = focusId === h.id;
     const c = document.createElement("button");
-    c.className = `lvl ${now == null ? "empty" : ""} ${focused ? "focus" : ""}`;
-    bg(c, ownCovers[h.id] ?? photoUrl(last?.exercise ?? h.ex[0], 300) ?? photoUrl(h.id, 300));
-    const trend = now != null && before != null && now !== before ? `<span class="trend ${now > before ? "up" : "down"}">${now > before ? "+" : ""}${now - before}</span>` : "";
-    c.innerHTML = `<span class="pin ${focused ? "on" : ""}" role="button" aria-label="${focused ? "Fokus entfernen" : "Als Fokus anpinnen"}"><svg><use href="#i-pin" /></svg></span>${trend}
-      <div class="in"><b>${now ?? "Start"}</b><span>${h.label}</span><span class="sub">${focused ? "Fokus · " : ""}${sub}</span><div class="meter"><i style="width:${now ?? 0}%"></i></div></div>`;
+    c.className = `ex-row ${focused ? "focus" : ""}`;
+    const trend = now != null && before != null && now !== before ? `<small class="trend ${now > before ? "up" : "down"}">${now > before ? "+" : ""}${now - before}</small>` : "";
+    c.innerHTML = `<span class="thumb"></span>
+      <span class="ex-txt"><b>${h.label}</b><small>${focused ? "Fokus · " : ""}${sub}</small></span>
+      <span class="ex-score ${now == null ? "none" : ""}">${now ?? "·"}${trend}</span>
+      <span class="pin ${focused ? "on" : ""}" role="button" aria-label="${focused ? "Fokus entfernen" : "Als Fokus anpinnen"}"><svg><use href="#i-pin" /></svg></span>`;
+    bg(c.querySelector(".thumb"), ownCovers[h.id] ?? photoUrl(last?.exercise ?? h.ex[0], 200) ?? photoUrl(h.id, 200));
     c.querySelector(".pin").addEventListener("click", (e) => {
       e.stopPropagation();
       focusId = focused ? null : h.id;
       saveSettings();
       renderHomeCards();
-      toast(focusId ? `${h.label} als Fokus angepinnt` : "Fokus entfernt");
+      toast(focusId ? `${h.label} steht jetzt immer oben.` : "Fokus entfernt.");
     });
     // Tennis: mit der zuletzt genutzten Schlagart öffnen
     const pre = h.id === "tennis" && last ? { ...h.sel, stroke: last.exercise.replace("tennis_", "") } : h.sel;
@@ -875,7 +896,7 @@ function updateAccountButton() {
   $("btn-account").hidden = !cloud.enabled;
   const email = cloud.user?.email;
   $("acc-label").textContent = email ? email.split("@")[0] : "Anmelden";
-  $("acc-avatar").innerHTML = email ? email[0].toUpperCase() : `<svg><use href="#i-user" /></svg>`;
+
 }
 
 function setAuthMode(m) {
@@ -900,7 +921,7 @@ async function renderAccount() {
   $("acc-name").textContent = email;
   $("acc-avatar-big").textContent = email[0].toUpperCase();
   const pending = cloud.pendingCount();
-  $("acc-sync").textContent = pending ? `${pending} Satz/Sätze warten auf Upload` : navigator.onLine ? "Alles synchronisiert ✓" : "Offline";
+  $("acc-sync").textContent = pending ? `${pending} Satz/Sätze warten auf Upload` : navigator.onLine ? "Alles synchronisiert" : "Offline";
 
   const items = (await cloud.listWorkouts()).items.filter((i) => isEnabledEx(i.exercise));
   const scored = items.filter((i) => typeof i.avg_score === "number");
@@ -965,7 +986,7 @@ $("acc-form").addEventListener("submit", (ev) => {
       const { error } = await cloud.signIn(email, pw);
       if (error) return setMsg("acc-msg", error, "error");
       $("acc-password").value = "";
-      toast("Angemeldet ✓");
+      toast("Angemeldet.");
       updateAccountButton();
       renderAccount();
       renderHistory();
@@ -976,9 +997,9 @@ $("acc-form").addEventListener("submit", (ev) => {
       if (needsConfirmation) {
         setMsg("acc-msg", "Fast geschafft! Wir haben dir eine E-Mail geschickt. Tippe auf den Link darin, um dein Konto zu bestätigen – danach kannst du dich hier anmelden.", "ok");
         setAuthMode("login");
-        setMsg("acc-msg", "Bestätigungs-E-Mail verschickt ✓ Nach dem Bestätigen kannst du dich hier anmelden.", "ok");
+        setMsg("acc-msg", "Bestätigungs-E-Mail verschickt. Nach dem Bestätigen kannst du dich hier anmelden.", "ok");
       } else {
-        toast("Konto erstellt ✓");
+        toast("Konto erstellt.");
         renderAccount();
       }
     }
@@ -1002,7 +1023,7 @@ $("acc-recovery").addEventListener("submit", (ev) => {
     const { error } = await cloud.updatePassword(pw);
     if (error) return setMsg("acc-recovery-msg", error, "error");
     $("acc-newpass").value = "";
-    toast("Passwort geändert ✓");
+    toast("Passwort geändert.");
     renderAccount();
   });
 });

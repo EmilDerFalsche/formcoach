@@ -3,13 +3,16 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#000000" />
+  <meta name="theme-color" content="#141311" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>FormCoach – Technik-Analyse</title>
+  <title>Formcoach</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="icon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,700;1,9..144,500&family=Work+Sans:wght@400;500;600&display=swap" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -41,61 +44,43 @@
   <!-- Startseite -->
   <section id="screen-home" class="screen active home">
     <header class="topbar home-top">
-      <span class="handle"><span class="brand-dot"></span>FormCoach</span>
+      <span class="wordmark">Form<i>coach</i></span>
       <div class="top-actions">
-        <button class="acc-btn" id="btn-account" hidden>
-          <span class="acc-avatar" id="acc-avatar"><svg><use href="#i-user" /></svg></span>
-          <span id="acc-label">Anmelden</span>
-        </button>
-        <button class="icon-btn" id="btn-settings" aria-label="Einstellungen"><svg><use href="#i-gear" /></svg></button>
+        <button class="text-btn" id="btn-account" hidden><span class="acc-avatar" id="acc-avatar" hidden></span><span id="acc-label">Anmelden</span></button>
+        <button class="text-btn" id="btn-settings">Einstellungen</button>
       </div>
     </header>
 
-    <!-- Profilkopf -->
-    <section class="profile">
-      <div class="p-row">
-        <div class="p-avatar"><div id="p-avatar">F</div></div>
-        <div class="p-stats">
-          <div><b id="ps-sets">0</b><span>Einheiten</span></div>
-          <div><b id="ps-reps">0</b><span>Wdh.</span></div>
-          <div><b id="ps-score">–</b><span>Ø Score</span></div>
-        </div>
-      </div>
-      <p class="p-name" id="p-name">Dein Training</p>
-      <p class="p-bio" id="p-bio">Technik-Analyse mit der Kamera – Videos bleiben auf deinem Gerät.<span class="sync-badge" id="history-source"></span></p>
-      <!-- Streak: jeden Tag mindestens ein Satz -->
-      <div class="streak" id="streak">
-        <div class="st-flame"><svg><use href="#i-flame" /></svg><b id="st-count">0</b></div>
-        <div class="st-body">
-          <div class="st-title"><span id="st-label">Tage Streak</span><span class="st-best" id="st-best"></span></div>
-          <div class="st-week" id="st-week" aria-label="Letzte 7 Tage"></div>
-          <p class="st-hint" id="st-hint"></p>
-        </div>
-      </div>
+    <!-- Begrüßung + Streak -->
+    <section class="greet" id="streak">
+      <h1 id="st-head">Schön, dass du da bist.</h1>
+      <p class="st-hint" id="st-hint"></p>
+      <div class="st-week" id="st-week" aria-label="Letzte 7 Tage"></div>
+      <p class="st-meta"><span id="st-best"></span><span id="ps-line"><b id="ps-sets">0</b> Sätze · <b id="ps-reps">0</b> Wiederholungen · Schnitt <b id="ps-score">–</b></span><span class="sync-badge" id="history-source"></span></p>
     </section>
 
-    <!-- Übungen als Karten: Antippen = Training mit genau dieser Übung; Reihenfolge = zuletzt genutzt, Fokus vorne -->
-    <div class="levels" id="level-row"></div>
+    <!-- Übungen: Antippen = Training mit genau dieser Übung; Reihenfolge = zuletzt genutzt, Fokus vorne -->
+    <div class="ex-list" id="level-row"></div>
 
     <div class="ptabs" role="tablist">
-      <button class="on" data-tab="grid" aria-label="Einheiten"><svg><use href="#i-grid" /></svg></button>
-      <button data-tab="chart" aria-label="Fortschritt"><svg><use href="#i-chart" /></svg></button>
+      <h2 class="h-serif">Zuletzt</h2>
+      <button class="on" data-tab="grid">Bilder</button>
+      <button data-tab="chart">Verlauf</button>
     </div>
     <div class="set-grid" id="home-grid"></div>
     <div class="empty-state" id="home-empty" hidden>
-      <svg><use href="#i-camera" /></svg>
-      <b>Noch keine Einheiten</b>
-      <p>Tippe auf „Training“, analysiere einen Satz – hier erscheint dann ein Standbild davon.</p>
+      <b>Noch nichts aufgenommen.</b>
+      <p>Nimm deinen ersten Satz auf. Danach findest du hier ein Standbild davon.</p>
     </div>
     <section class="home-progress" id="home-progress" hidden>
       <canvas id="home-chart" height="170"></canvas>
-      <p class="hint">Ø Score pro Satz (letzte 30) – je höher, desto sauberer.</p>
+      <p class="hint">Punkte pro Satz, die letzten 30. Je höher, desto sauberer.</p>
     </section>
 
-    <p class="footnote">Übungsfotos: Unsplash · Standbilder deiner Sätze bleiben auf deinem Gerät</p>
+    <p class="footnote">Übungsfotos von Unsplash. Standbilder deiner Sätze bleiben auf deinem Gerät.</p>
   </section>
 
-  <button class="fab" id="btn-train"><svg><use href="#i-plus" /></svg>Training</button>
+  <button class="fab" id="btn-train">Neuen Satz aufnehmen</button>
 
   <!-- Sheet: Training starten -->
   <div class="sheet-backdrop" id="train-sheet" hidden>
@@ -266,21 +251,20 @@
 
   <!-- Ergebnis -->
   <section id="screen-result" class="screen">
-    <header class="topbar">
-      <img src="icon.svg" alt="" class="logo" />
-      <span class="brand">Auswertung</span>
+    <header class="topbar home-top res-head">
+      <span class="wordmark">Form<i>coach</i></span>
     </header>
 
     <section class="result-hero">
-      <div class="score-ring" id="score-ring"><span id="res-score">–</span><small>Ø Score</small></div>
       <div class="result-text">
         <h2 id="res-title">Auswertung</h2>
         <p id="res-headline" class="sub"></p>
       </div>
+      <div class="score-ring" id="score-ring"><span id="res-score">–</span><small>Punkte im Schnitt</small></div>
     </section>
     <p class="save-status" id="res-saved" hidden></p>
 
-    <h2 class="section-title">Deine Tipps</h2>
+    <h2 class="section-title">Fürs nächste Mal</h2>
     <div id="res-tips" class="tips"></div>
 
     <section class="panel" id="chart-panel">
@@ -302,7 +286,7 @@
     <button id="btn-export" class="link-btn"><svg><use href="#i-download" /></svg>Messdaten exportieren (für Feintuning)</button>
 
     <div class="controls sticky">
-      <button id="btn-home" class="btn ghost">Start</button>
+      <button id="btn-home" class="btn ghost">Übersicht</button>
       <button id="btn-again" class="btn primary"><svg><use href="#i-refresh" /></svg>Neuer Satz</button>
     </div>
   </section>
