@@ -22,6 +22,7 @@ let classifier;
 let analyzer = null;
 let mode = null;          // "live" | "video"
 let running = false;
+let session = 0;                  // wird bei jedem Start/Abbruch erhöht: veraltete Abläufe erkennen das und hören auf
 let stream = null;
 let wakeLock = null;
 let highlight = { joints: [], until: 0, good: false };
@@ -60,7 +61,47 @@ function show(id) {
   document.querySelectorAll(".screen").forEach((s) => s.classList.toggle("active", s.id === id));
   document.body.classList.toggle("on-home", id === "screen-home");
   window.scrollTo(0, 0);
+  syncHistory();
 }
+
+// ---------- Zurück-Taste / Zurück-Wischen ----------
+// Außerhalb der Startseite (oder bei offenem Fenster) liegt genau EIN zusätzlicher Verlaufseintrag auf dem Stapel.
+// "Zurück" verbraucht ihn und führt zur Startseite, statt die App zu schließen.
+let ownBack = false; // true: wir gehen selbst zurück (z. B. nach Tippen auf "Übersicht")
+let syncTimer = 0;
+const isActive = (id) => $(id).classList.contains("active");
+const sheetOpen = () => [...document.querySelectorAll(".sheet-backdrop")].some((s) => !s.hidden);
+
+/** Verlauf an die Anzeige anpassen. Verzögert, damit "Fenster zu + Bildschirm wechseln" als ein Schritt zählt. */
+function syncHistory() {
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => {
+    if (ownBack) return; // läuft noch, popstate gleicht danach erneut ab
+    const away = !isActive("screen-home") || sheetOpen();
+    const marked = !!history.state?.fcAway;
+    if (away && !marked) history.pushState({ fcAway: true }, "");
+    else if (!away && marked) { ownBack = true; history.back(); }
+  }, 0);
+}
+
+/** Zur Startseite. Ein laufender Live-Satz mit Wiederholungen wird vorher gespeichert, alles andere abgebrochen. */
+function leaveToHome() {
+  if (isActive("screen-analyze")) {
+    const keep = mode === "live" && running && analyzer?.reps.length > 0;
+    if (keep) finish(); else stopMedia();
+    window.speechSynthesis?.cancel();
+    if (keep) toast("Satz beendet und gespeichert.");
+  }
+  show("screen-home");
+}
+
+window.addEventListener("popstate", () => {
+  if (ownBack) { ownBack = false; syncHistory(); return; }
+  if (history.state?.fcAway) { syncHistory(); return; } // "Vorwärts" im Browser: nichts zu öffnen
+  const hadSheet = sheetOpen();
+  closeSheets();
+  if (!(hadSheet && isActive("screen-home"))) leaveToHome();
+});
 
 // ---------- Einstellungen (pro Gerät gemerkt) ----------
 const SETTINGS_KEY = "formcoach.settings";
@@ -94,14 +135,16 @@ function saveSettings() {
 ["opt-voice", "opt-front", "opt-gesture", "opt-ml", "opt-model", "opt-slowmo", "opt-objects", "opt-speed"].forEach((id) => $(id).addEventListener("change", saveSettings));
 
 // ---------- Setup ----------
-async function prepare() {
+async function prepare(my) {
   ring.reset();
   $("loading").hidden = false;
   $("loading-text").textContent = "Lade KI-Modell …";
   voice.enabled = $("opt-voice").checked;
   await initPose($("opt-model").value);
+  if (my !== session) return;
   activeEx = selectedEx();
   if (activeEx.usesClassifier && classifier === undefined) classifier = await SquatClassifier.load();
+  if (my !== session) return;
   const gestures = mode === "live" && $("opt-gesture").checked;
   analyzer = activeEx.create({
     classifier: activeEx.usesClassifier && $("opt-ml").checked ? classifier : null,
@@ -135,6 +178,7 @@ function sizeCanvas() {
 
 // ---------- Live ----------
 async function startLive() {
+  const my = ++session;
   mode = "live";
   videoInfo = null;
   show("screen-analyze");
@@ -142,22 +186,30 @@ async function startLive() {
   $("stage").classList.toggle("mirror", front);
   $("btn-flip").hidden = true;
   try {
-    await prepare();
+    await prepare(my);
+    if (my !== session) return;
     $("loading-text").textContent = "Starte Kamera …";
-    stream = await openCamera(front);
+    const s = await openCamera(front);
+    if (my !== session) { s.getTracks().forEach((t) => t.stop()); return; } // inzwischen zurückgegangen
+    stream = s;
     video.srcObject = stream;
     video.removeAttribute("src");
     await video.play();
+    if (my !== session) return;
     sizeCanvas();
     $("btn-flip").hidden = false;
-    try { wakeLock = await navigator.wakeLock?.request("screen"); } catch {}
+    let lock = null;
+    try { lock = await navigator.wakeLock?.request("screen"); } catch {}
+    if (my !== session) { lock?.release().catch(() => {}); return; }
+    wakeLock = lock;
     $("loading").hidden = true;
     running = true;
     voice.say(analyzer.requireStartGesture
       ? activeEx.voice.intro
       : "Ganzer Körper ins Bild, dann geht's los.", { force: true });
-    requestAnimationFrame(liveLoop);
+    requestAnimationFrame(() => liveLoop(my));
   } catch (e) {
+    if (my !== session) return;
     console.error(e);
     $("loading-text").textContent = e.name === "NotAllowedError"
       ? "Kamerazugriff verweigert. Bitte in den Browser-Einstellungen erlauben."
@@ -175,6 +227,7 @@ let flipping = false;
 async function flipCamera() {
   if (flipping || !running || mode !== "live") return;
   flipping = true;
+  const my = session;
   const btn = $("btn-flip");
   btn.classList.add("busy");
   const front = !$("opt-front").checked;
@@ -182,10 +235,11 @@ async function flipCamera() {
   try {
     old?.getTracks().forEach((t) => t.stop()); // manche Handys erlauben nur eine Kamera gleichzeitig
     const s = await openCamera(front);
-    if (!running || mode !== "live") { s.getTracks().forEach((t) => t.stop()); return; }
+    if (my !== session) { s.getTracks().forEach((t) => t.stop()); return; }
     stream = s;
     video.srcObject = s;
     await video.play();
+    if (my !== session) return;
     sizeCanvas();
     $("stage").classList.toggle("mirror", front);
     $("opt-front").checked = front;
@@ -194,10 +248,13 @@ async function flipCamera() {
     analyzer?.cameraChanged?.();
     toast(front ? "Frontkamera" : "Rückkamera");
   } catch (e) {
+    if (my !== session) return;
     console.error(e);
     // zurück zur bisherigen Kamera
     try {
-      stream = await openCamera(!front);
+      const s = await openCamera(!front);
+      if (my !== session) { s.getTracks().forEach((t) => t.stop()); return; }
+      stream = s;
       video.srcObject = stream;
       await video.play();
       sizeCanvas();
@@ -210,10 +267,10 @@ async function flipCamera() {
 }
 $("btn-flip").addEventListener("click", flipCamera);
 
-function liveLoop() {
-  if (!running || mode !== "live") return;
+function liveLoop(my) {
+  if (my !== session || !running) return;
   if (!flipping && video.readyState >= 2) processFrame(performance.now());
-  requestAnimationFrame(liveLoop);
+  requestAnimationFrame(() => liveLoop(my));
 }
 
 // ---------- Video-Upload ----------
@@ -241,11 +298,13 @@ function setVideoStatus(text) {
 
 /** Kniebeuge/Liegestütz: gleichmäßig durch das ganze Video. */
 async function analyzeVideoLinear(total, preset) {
+  const my = session;
   const step = 1 / preset.linearFps;
   let n = 0;
   const t0 = performance.now();
-  for (let tv = 0; tv <= total && running && mode === "video"; tv += step, n++) {
+  for (let tv = 0; tv <= total && my === session; tv += step, n++) {
     await seekTo(tv);
+    if (my !== session) return;
     processFrame(tv * 1000);
     const done = tv / total, el = (performance.now() - t0) / 1000;
     setVideoStatus(`Analyse ${Math.round(done * 100)} %${done > 0.05 ? ` · noch ca. ${fmtSec((el / done) * (1 - done))}` : ""}`);
@@ -260,6 +319,7 @@ async function analyzeVideoLinear(total, preset) {
  *     Schläger & Ball nur im engen Fenster um den Treffpunkt
  */
 async function analyzeTennisVideo(total, slow, useObjects, preset) {
+  const my = session;
   const totalReal = total / slow;
   const aspect = video.videoWidth / video.videoHeight;
 
@@ -267,8 +327,9 @@ async function analyzeTennisVideo(total, slow, useObjects, preset) {
   const samples = [];
   let prev = null, n = 0;
   const tScan = performance.now();
-  for (let tr = 0; tr <= totalReal && running && mode === "video"; tr += 1 / SCAN_FPS, n++) {
+  for (let tr = 0; tr <= totalReal && my === session; tr += 1 / SCAN_FPS, n++) {
     await seekTo(tr * slow);
+    if (my !== session) return;
     const lm = detect(video);
     drawPose(ctx, lm, {});
     if (lm) {
@@ -296,7 +357,7 @@ async function analyzeTennisVideo(total, slow, useObjects, preset) {
     if (last && s.t - last.t < 1.2) { if (s.v > last.v) Object.assign(last, s); }
     else peaks.push({ ...s });
   }
-  if (!peaks.length || !running) return;
+  if (!peaks.length || my !== session) return;
 
   // Zeitfenster zusammenführen
   const windows = [];
@@ -320,8 +381,9 @@ async function analyzeTennisVideo(total, slow, useObjects, preset) {
   let done = 0;
   const tFine = performance.now();
   for (const w of windows) {
-    for (let tr = w.a; tr <= w.b && running && mode === "video"; tr += stepFor(tr), done++) {
+    for (let tr = w.a; tr <= w.b && my === session; tr += stepFor(tr), done++) {
       await seekTo(tr * slow);
+      if (my !== session) return;
       processFrame(tr * 1000, { objects: objFor(tr) });
       const vo = videoInfo?.objects;
       if (objectsActive && vo && vo.framesRun >= AUTO_OFF_FRAMES && vo.racketFrames === 0) {
@@ -347,11 +409,13 @@ function seekTo(t) {
 }
 
 async function startVideo(file) {
+  const my = ++session;
   mode = "video";
   show("screen-analyze");
   $("stage").classList.remove("mirror");
   try {
-    await prepare();
+    await prepare(my);
+    if (my !== session) return;
     // Zeitlupe: Zeit im Video / Faktor = echte Zeit (sonst wirkt jeder Schlag 4–8× zu langsam)
     const slow = activeEx.tennis ? Number($("opt-slowmo").value) || 1 : 1;
     const useObjects = activeEx.tennis && $("opt-objects").checked;
@@ -360,11 +424,13 @@ async function startVideo(file) {
       $("loading-text").textContent = "Lade Schläger- und Ballerkennung …";
       try { await initObjects(); videoInfo.objects.loaded = true; }
       catch (e) { console.warn("Objekterkennung nicht verfügbar", e); videoInfo.objects.error = String(e?.message ?? e); }
+      if (my !== session) return;
     }
     video.srcObject = null;
     video.src = URL.createObjectURL(file);
     video.muted = true;
     await new Promise((res, rej) => { video.onloadedmetadata = res; video.onerror = () => rej(new Error("Video kann nicht gelesen werden")); });
+    if (my !== session) return;
     sizeCanvas();
     $("loading").hidden = true;
     running = true;
@@ -377,8 +443,9 @@ async function startVideo(file) {
     const preset = VIDEO_PRESETS[$("opt-speed").value] ?? VIDEO_PRESETS.balanced;
     if (activeEx.tennis) await analyzeTennisVideo(total, slow, useObjects, preset);
     else await analyzeVideoLinear(total, preset);
-    if (running && mode === "video") finish();
+    if (my === session && running) finish();
   } catch (e) {
+    if (my !== session) return; // abgebrochen, kein echter Fehler
     console.error(e);
     $("loading").hidden = false;
     $("loading-text").textContent = `Fehler: ${e.message}`;
@@ -459,6 +526,7 @@ function onRep(rep) {
 
 // ---------- Abschluss ----------
 function stopMedia() {
+  session++;
   running = false;
   $("btn-flip").hidden = true;
   if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
@@ -827,8 +895,8 @@ document.querySelectorAll(".ptabs button").forEach((b) => b.addEventListener("cl
 }));
 
 // ---------- Sheets ----------
-function openSheet(id) { $(id).hidden = false; }
-function closeSheets() { document.querySelectorAll(".sheet-backdrop").forEach((s) => (s.hidden = true)); }
+function openSheet(id) { $(id).hidden = false; syncHistory(); }
+function closeSheets() { document.querySelectorAll(".sheet-backdrop").forEach((s) => (s.hidden = true)); syncHistory(); }
 document.querySelectorAll(".sheet-backdrop").forEach((bd) => bd.addEventListener("click", (e) => { if (e.target === bd) closeSheets(); }));
 document.querySelectorAll(".sheet-close").forEach((b) => b.addEventListener("click", closeSheets));
 /**
@@ -1069,6 +1137,7 @@ $("btn-again").addEventListener("click", () => (mode === "video" ? $("file-input
 $("btn-home").addEventListener("click", () => show("screen-home"));
 
 document.body.classList.add("on-home");
+syncHistory();
 loadSettings();
 renderPicker();
 updateAccountButton();
