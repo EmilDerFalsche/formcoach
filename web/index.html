@@ -88,11 +88,10 @@
 
   <button class="fab" id="btn-train">Neuen Satz aufnehmen</button>
 
-  <!-- Sheet: Training starten -->
-  <div class="sheet-backdrop" id="train-sheet" hidden>
+  <!-- Training starten: eigene Seite über den ganzen Bildschirm -->
+  <div class="sheet-backdrop full" id="train-sheet" hidden>
     <div class="sheet" role="dialog" aria-label="Training starten">
-      <div class="sheet-grab"></div>
-      <div class="sheet-head"><h2 id="train-title">Training starten</h2><button class="icon-btn sheet-close" aria-label="Schließen"><svg><use href="#i-close" /></svg></button></div>
+      <div class="sheet-head"><button class="icon-btn sheet-close" aria-label="Zurück"><svg><use href="#i-back" /></svg></button><h2 id="train-title">Training starten</h2></div>
       <div class="chips" id="ex-chips" role="radiogroup">
         <button class="chip active" data-ex="squat" role="radio">Kniebeuge</button>
         <button class="chip" data-ex="pushup" role="radio">Liegestütz</button>

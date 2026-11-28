@@ -394,6 +394,17 @@ body:not(.on-home) .fab { display: none; }
 .sheet .section-title { margin-top: 26px; }
 .sheet > .setting:first-of-type { border-top: none; margin-top: 0; }
 
+/* Training starten: ganze Seite statt Fenster. Startknöpfe unten, gut mit dem Daumen erreichbar */
+.sheet-backdrop.full { background: var(--bg); animation: none; }
+.sheet-backdrop.full .sheet { display: flex; flex-direction: column; height: 100%; max-width: none; max-height: none; border: none; border-radius: 0; background: var(--bg); overscroll-behavior: contain; padding: calc(env(safe-area-inset-top) + 14px) max(20px, calc(50vw - 240px)) 0; animation: fade .2s ease; }
+.sheet-backdrop.full .sheet > * { flex-shrink: 0; }
+.sheet-backdrop.full .sheet-head { gap: 6px; margin-bottom: 20px; }
+.sheet-backdrop.full .sheet-head .icon-btn { margin: 0 0 0 -10px; }
+.sheet-backdrop.full .chips { margin-bottom: 18px; }
+.sheet-backdrop.full .section-title { margin-top: 10px; }
+.sheet-backdrop.full .start-btns { order: 1; position: sticky; bottom: 0; margin-top: auto; padding: 18px 0 calc(env(safe-area-inset-bottom) + 18px); background: linear-gradient(to top, var(--bg) 75%, transparent); }
+body:has(.sheet-backdrop.full:not([hidden])) { overflow: hidden; } /* Startseite dahinter nicht mitscrollen */
+
 /* Standbilder in der Auswertung */
 .tip-snap { display: block; width: 100%; max-height: 340px; object-fit: contain; background: #0c0b0a; border-radius: 4px; margin: 8px 0; }
 .rep-thumb { width: 40px; height: 50px; object-fit: cover; border-radius: 4px; flex: none; }
