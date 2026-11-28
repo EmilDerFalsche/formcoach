@@ -30,6 +30,9 @@ body {
   min-height: 100dvh;
   background: var(--bg);
 }
+/* Wie in einer App: Text lässt sich nicht markieren/kopieren. Eingabefelder ausgenommen (sonst kann man dort nicht tippen). */
+body { -webkit-user-select: none; user-select: none; }
+input, textarea { -webkit-user-select: text; user-select: text; }
 h1, h2, h3, p { margin: 0; }
 button { font: inherit; color: inherit; }
 svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
