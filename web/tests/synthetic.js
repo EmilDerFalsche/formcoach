@@ -56,6 +56,10 @@ function frontPose(s, err) {
 }
 
 export { sidePose, frontPose };
+/** Kamera zu nah: nur die oberen 80 % sind im Bild, die Füße sind abgeschnitten.
+ *  MediaPipe schätzt solche Punkte außerhalb des Bildes (y > 1) mit geringer Sichtbarkeit. */
+export const cropFeet = (lm) => lm.map((p) => { const y = p.y * 1.25; return y > 1 ? { ...p, y, visibility: 0.2 } : { ...p, y }; });
+const noFeet = (fn) => (s, err) => cropFeet(fn(s, err));
 export function runSet(poseFn, err, reps = 3, fps = 30) {
   const a = new SquatAnalyzer();
   let t = 0;
@@ -134,6 +138,25 @@ function extraTests() {
     const ok = a.reps.length === 0 && a.discarded >= 1;
     out.push({ name: "Bücken / Weggehen wird ignoriert", ok, reps: a.reps.length, view: a.view, found: [`verworfen=${a.discarded}`] });
   }
+  // 4) Füße nicht im Bild: weggehen zählt trotzdem nicht
+  {
+    const a = new SquatAnalyzer();
+    let t = 0; const push = (lm) => { a.update(cropFeet(lm), t, 1); t += dt; };
+    for (let i = 0; i < 30; i++) push(sidePose(0, {}));
+    for (let i = 0; i <= 30; i++) push(sidePose(i / 30, {}).map((p) => ({ ...p, x: p.x + 0.3 * (i / 30) })));
+    for (let i = 30; i >= 0; i--) push(sidePose(i / 30, {}).map((p) => ({ ...p, x: p.x + 0.3 })));
+    const ok = a.reps.length === 0 && a.base?.feet !== true;
+    out.push({ name: "Ohne Füße im Bild: Weggehen wird ignoriert", ok, reps: a.reps.length, view: a.view, found: [`verworfen=${a.discarded}`] });
+  }
+  // 5) Nur Oberkörper im Bild (Knie abgeschnitten): nichts zählen, klarer Hinweis
+  {
+    const a = new SquatAnalyzer();
+    let t = 0, last = null; const push = (lm) => { last = a.update(lm.map((p) => { const y = p.y * 1.7; return y > 1 ? { ...p, y, visibility: 0.2 } : { ...p, y }; }), t, 1); t += dt; };
+    for (let i = 0; i < 30; i++) push(sidePose(0, {}));
+    for (let i = 0; i <= 40; i++) push(sidePose(i / 40, {})); for (let i = 40; i >= 0; i--) push(sidePose(i / 40, {}));
+    const ok = a.reps.length === 0 && last.status === "low_vis";
+    out.push({ name: "Nur Oberkörper im Bild: Hinweis statt Zählen", ok, reps: a.reps.length, view: a.view, found: [last.status] });
+  }
   return out;
 }
 
@@ -151,11 +174,23 @@ export function runTests() {
     { name: "Front – zu flach", fn: frontPose, err: { shallow: true }, expect: ["shallow"], view: "front" },
     { name: "Front – Knie innen", fn: frontPose, err: { knees: true }, expect: ["knees_in"], view: "front" },
     { name: "Front – asymmetrisch", fn: frontPose, err: { asym: true }, expect: ["asymmetric"], view: "front" },
+    // Kamera zu nah: Füße abgeschnitten (etwa 80 % des Körpers im Bild)
+    { name: "Seite ohne Füße – sauber", fn: noFeet(sidePose), err: {}, expect: [], view: "side", noFeet: true },
+    { name: "Seite ohne Füße – zu flach", fn: noFeet(sidePose), err: { shallow: true }, expect: ["shallow"], view: "side", noFeet: true },
+    { name: "Seite ohne Füße – Vorlage", fn: noFeet(sidePose), err: { lean: true }, expect: ["forward_lean"], view: "side", noFeet: true },
+    { name: "Seite ohne Füße – Hüfte zuerst", fn: noFeet(sidePose), err: { hipsFirst: true }, expect: ["hips_first"], view: "side", noFeet: true },
+    { name: "Seite ohne Füße – Fersen nicht prüfbar", fn: noFeet(sidePose), err: { heels: true }, expect: [], view: "side", noFeet: true },
+    { name: "Seite ohne Füße – sehr tief", fn: noFeet(sidePose), err: { deep: true }, expect: [], view: "side", noFeet: true },
+    { name: "Front ohne Füße – sauber", fn: noFeet(frontPose), err: {}, expect: [], view: "front", noFeet: true },
+    { name: "Front ohne Füße – zu flach", fn: noFeet(frontPose), err: { shallow: true }, expect: ["shallow"], view: "front", noFeet: true },
+    { name: "Front ohne Füße – Knie innen", fn: noFeet(frontPose), err: { knees: true }, expect: ["knees_in"], view: "front", noFeet: true },
+    { name: "Front ohne Füße – asymmetrisch", fn: noFeet(frontPose), err: { asym: true }, expect: ["asymmetric"], view: "front", noFeet: true },
   ];
   return cases.map((c) => {
     const a = runSet(c.fn, c.err);
     const found = [...new Set(a.reps.flatMap((r) => r.issues.map((i) => i.key)))].sort();
-    const ok = a.reps.length === 3 && a.view === c.view && JSON.stringify(found) === JSON.stringify([...c.expect].sort());
+    const ok = a.reps.length === 3 && a.view === c.view && JSON.stringify(found) === JSON.stringify([...c.expect].sort())
+      && a.reps.every((r) => r.noFeet === !!c.noFeet);
     return { name: c.name, ok, reps: a.reps.length, view: a.view, found, metrics: a.reps[0]?.metrics };
   }).concat(extraTests());
 }

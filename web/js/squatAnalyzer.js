@@ -24,6 +24,7 @@ export const THRESHOLDS = {
   parallelKneeAngle: 60,                            // Kniewinkel (Grad) bei paralleler Hocke, seitlich
   parallelHipDrop: 1.1,                            // Hüftabsenkung (in Oberschenkellängen) bei paralleler Hocke
   minVisibilityInRep: 0.3,                          // in der Hocke sind Gelenke oft verdeckt -> toleranter
+  minJointVisibility: 0.2,                          // Schulter, Hüfte und Knie müssen im Stand jeweils mindestens so gut sichtbar sein
   forwardLean: { minor: 48, major: 58 },            // Grad Oberkörper vs. Senkrechte
   hipsFirst: 12,                                    // Grad zusätzliche Vorlage beim Hochkommen
   kneesIn: { minor: 0.88, major: 0.75 },            // Kniebreite/Fußbreite relativ zum Stand
@@ -36,6 +37,7 @@ export const THRESHOLDS = {
   calibFrames: 25,        // ~1 s ruhig stehen
   calibStillness: 0.15,   // erlaubte Fuß-/Hüftbewegung während Kalibrierung (rel. Schienbein)
   feetMoved: 0.4,         // Füße weiter bewegt (rel. Schienbein) -> Wdh. ungültig / neu kalibrieren
+  kneeMoved: 0.9,         // ohne Füße im Bild: Knie weiter bewegt (rel. Oberschenkel) -> wie feetMoved
   maxPlausibleDepth: 2.0, // Hüfte tiefer als 2 Oberschenkellängen -> keine Kniebeuge
   maxPlausibleTrunk: 95,  // Schultern unter Hüfthöhe -> z. B. bücken, keine Kniebeuge
   maxRepSec: 8,
@@ -104,8 +106,8 @@ export class SquatAnalyzer {
     // Während einer Wiederholung nicht gleich Frames verwerfen: gerade der tiefste
     // Punkt hat oft geringere Sichtbarkeit und darf für die Tiefenmessung nicht fehlen.
     const minVis = this.state === "down" ? THRESHOLDS.minVisibilityInRep : THRESHOLDS.minVisibility;
-    if (f.visibility < minVis) {
-      return this._status("low_vis", "Ganzer Körper inkl. Füße muss sichtbar sein", f);
+    if (f.coreVis < minVis || (this.state !== "down" && f.coreMin < THRESHOLDS.minJointVisibility)) {
+      return this._status("low_vis", "Schultern, Hüfte und Knie müssen im Bild sein", f);
     }
 
     if (this.state === "calibrating") return this._calibrate(f);
@@ -190,13 +192,23 @@ export class SquatAnalyzer {
   }
 
   _ankle(f) {
-    if (this.base?.view === "side") return this.base.side === "L" ? f.la : f.ra;
+    const b = this.base;
+    if (b?.view === "side" || b?.feetBoth === false) return b.side === "L" ? f.la : f.ra;
     return { x: (f.la.x + f.ra.x) / 2, y: (f.la.y + f.ra.y) / 2 };
   }
 
+  _knee(f) {
+    if (this.base?.view === "side") return this.base.side === "L" ? f.lk : f.rk;
+    return { x: (f.lk.x + f.rk.x) / 2, y: (f.lk.y + f.rk.y) / 2 };
+  }
+
+  /** Fester Bezugspunkt: die Füße. Sind sie nicht im Bild, die Knie (bewegen sich etwas, daher größere Toleranz). */
+  _anchor(f) { return this.base.feet ? this._ankle(f) : this._knee(f); }
+
   _feetMove(f) {
-    const a = this._ankle(f), b = this.base;
-    return Math.hypot(a.x - b.ankleX, a.y - b.ankleY) / b.shin;
+    const a = this._anchor(f), b = this.base;
+    const scale = b.feet ? 1 : THRESHOLDS.feetMoved / THRESHOLDS.kneeMoved;
+    return (Math.hypot(a.x - b.ankleX, a.y - b.ankleY) / b.shin) * scale;
   }
 
   /** Kamera wurde gewechselt: laufende Wdh. verwerfen und neu kalibrieren (Satz läuft weiter). */
@@ -225,7 +237,9 @@ export class SquatAnalyzer {
   }
 
   _calibrate(f) {
-    const upright = f.trunkFromVertical < 25 && f.kneeAngle > 150;
+    // Beine gestreckt? Ohne Füße im Bild ist der Kniewinkel nicht messbar, dann zählt der senkrechte Oberschenkel.
+    const legsStraight = f.feetBoth ? f.kneeAngle > 150 : f.feetBest ? f.S.knee_angle > 150 : f.thighFromVertical < 20;
+    const upright = f.trunkFromVertical < 25 && legsStraight;
     if (!upright) {
       this.calib = [];
       return this._status("calibrating", "Stell dich aufrecht hin – ich kalibriere …", f);
@@ -233,10 +247,13 @@ export class SquatAnalyzer {
     // Nur kalibrieren, wenn man wirklich still steht (nicht beim Umdrehen/Hinlaufen)
     const first = this.calib[0];
     if (first) {
-      const s = dist(first.S.knee, first.S.ankle) || 1e-3;
-      const ankleMove = Math.hypot((f.la.x + f.ra.x) / 2 - (first.la.x + first.ra.x) / 2, (f.la.y + f.ra.y) / 2 - (first.la.y + first.ra.y) / 2) / s;
+      // Bezugspunkt fürs Stillstehen: beide Füße, sonst der sichtbare Fuß, sonst die Hüfte
+      const pt = (x) => (first.feetBoth && f.feetBoth ? { x: (x.la.x + x.ra.x) / 2, y: (x.la.y + x.ra.y) / 2 } : first.feetBest && f.feetBest ? x.S.ankle : x.hipMid);
+      const s = (first.feetBest && f.feetBest ? dist(first.S.knee, first.S.ankle) : dist(first.S.hip, first.S.knee)) || 1e-3;
+      const a = pt(f), a0 = pt(first);
+      const ankleMove = Math.hypot(a.x - a0.x, a.y - a0.y) / s;
       const swrMove = Math.abs(f.shoulderWidthRatio - first.shoulderWidthRatio);
-      if (ankleMove > THRESHOLDS.calibStillness || swrMove > 0.15) this.calib = [];
+      if (ankleMove > THRESHOLDS.calibStillness || swrMove > 0.15 || f.feetBest !== first.feetBest) this.calib = [];
     }
     this.calib.push(f);
     const N = THRESHOLDS.calibFrames;
@@ -248,17 +265,23 @@ export class SquatAnalyzer {
     const view = VIEW_OF(m((x) => x.shoulderWidthRatio));
     // In Seitenansicht durchgehend die kamerazugewandte Seite verwenden
     const side = m((x) => x.leftVis) >= m((x) => x.rightVis) ? "L" : "R";
-    this.base = { view, side };
+    // Füße im Bild? Seitlich/diagonal reicht der kamerazugewandte Fuß, frontal braucht es beide.
+    const most = (fn) => c.filter(fn).length > c.length / 2;
+    const feetBoth = most((x) => x.feetBoth);
+    const feet = view === "front" ? feetBoth : most((x) => x.feetBest);
+    this.base = { view, side, feet, feetBoth };
     const ys = c.map((x) => this._ys(x));
-    const ank = c.map((x) => this._ankle(x));
+    const ank = c.map((x) => this._anchor(x));
     Object.assign(this.base, {
       hipY: median(ys.map((v) => v.hipY)),
       kneeY: median(ys.map((v) => v.kneeY)),
       thigh: Math.max(1e-3, median(ys.map((v) => v.kneeY - v.hipY))),
-      shin: Math.max(1e-3, m((x) => dist(x.S.knee, x.S.ankle))),
+      // ohne Füße: Oberschenkellänge als Maßstab
+      shin: Math.max(1e-3, feet ? m((x) => dist(x.S.knee, x.S.ankle)) : m((x) => dist(x.S.hip, x.S.knee))),
       ankleX: median(ank.map((a) => a.x)), ankleY: median(ank.map((a) => a.y)),
-      kneeRatio: m((x) => x.kneeDist / Math.max(1e-3, x.ankleDist)),
-      ankleDist: m((x) => x.ankleDist),
+      kneeRatio: feetBoth ? m((x) => x.kneeDist / Math.max(1e-3, x.ankleDist)) : 1,
+      kneeDist: m((x) => x.kneeDist),
+      ankleDist: feetBoth ? m((x) => x.ankleDist) : 0,
       hipWidth: Math.max(1e-3, m((x) => Math.abs(x.lh.x - x.rh.x))),
       heelToeL: m((x) => x.heelToeL), heelToeR: m((x) => x.heelToeR),
       heelToeS: m((x) => x.S.heel.y - x.S.foot.y),
@@ -268,7 +291,7 @@ export class SquatAnalyzer {
     this.swrWindow = [];
     this.state = "standing";
     this.onEvent("calibrated", view);
-    return this._status("standing", "Kalibriert – los geht's!", f);
+    return this._status("standing", feet ? "Kalibriert – los geht's!" : "Kalibriert. Füße nicht im Bild: Fersen werden nicht geprüft.", f);
   }
 
   /** Hüft-/Knie-Höhe und Kniewinkel: seitlich nur die sichtbare Seite, sonst Mittelwerte. */
@@ -296,14 +319,17 @@ export class SquatAnalyzer {
       t, d,
       depthRel: (y.hipY - y.kneeY) / b.thigh, // 0 = parallel, >0 = tiefer
       trunk: f.trunkFromVertical,
-      knee: y.knee,
-      // Nur werten, wenn die Füße im Bild sichtbar auseinanderstehen; sonst null (wird ignoriert)
-      kneeRatio: f.ankleDist > 0.5 * b.ankleDist && b.ankleDist > 0.02 ? f.kneeDist / f.ankleDist / Math.max(1e-3, b.kneeRatio) : null,
-      heelLift: this.view === "front" ? heelLiftLR : heelLiftS,
+      knee: b.feet ? y.knee : null, // Kniewinkel braucht den Knöchel
+      // Nur werten, wenn die Füße im Bild sichtbar auseinanderstehen; sonst null (wird ignoriert).
+      // Ohne Füße im Bild: Knieabstand im Vergleich zum Stand (die Füße bleiben ja stehen).
+      kneeRatio: b.feetBoth
+        ? (f.ankleDist > 0.5 * b.ankleDist && b.ankleDist > 0.02 ? f.kneeDist / f.ankleDist / Math.max(1e-3, b.kneeRatio) : null)
+        : (b.kneeDist > 0.02 ? f.kneeDist / b.kneeDist : null),
+      heelLift: !b.feet ? null : this.view === "front" ? heelLiftLR : heelLiftS,
       // Beckenschiefstand relativ zur Hüftbreite im Stand (nicht zur aktuellen, die bei Drehung gegen 0 geht)
       hipTilt: Math.abs(f.lh.y - f.rh.y) / b.hipWidth,
       // nur sinnvoll, wenn die Füße sichtbar auseinanderstehen (nicht in Seitenansicht)
-      hipShift: b.ankleDist > 0.02 ? (f.hipShift - b.hipShift) / b.ankleDist : 0,
+      hipShift: b.feetBoth && b.ankleDist > 0.02 ? (f.hipShift - b.hipShift) / b.ankleDist : 0,
       feats: datasetFeatures(f),
     };
   }
@@ -324,8 +350,9 @@ export class SquatAnalyzer {
     // MediaPipe in tiefer Hocke oft zu hoch, der Kniewinkel ist dort robuster.
     const kneeVsHip = Math.max(...fr.map((x) => x.depthRel));
     const hipDrop = maxD - T.parallelHipDrop;
-    const kneeMin = Math.min(...fr.map((x) => x.knee));
-    const byKnee = (T.parallelKneeAngle - kneeMin) / T.parallelKneeAngle;
+    const knees = fr.map((x) => x.knee).filter((v) => v != null);
+    const kneeMin = knees.length ? Math.min(...knees) : NaN;
+    const byKnee = knees.length ? (T.parallelKneeAngle - kneeMin) / T.parallelKneeAngle : -Infinity;
     const depth = view === "side" ? Math.max(kneeVsHip, byKnee)
       : view === "front" ? hipDrop
       : Math.max(kneeVsHip, hipDrop, byKnee);
@@ -333,10 +360,10 @@ export class SquatAnalyzer {
     const m = {
       depth,
       trunk: median(bottom.map((x) => x.trunk)),
-      kneeMin: Math.min(...fr.map((x) => x.knee)),
+      kneeMin,
       // 20. Perzentil statt Minimum: einzelne Ausreißer-Frames von MediaPipe ignorieren
       kneeRatio: percentile(deep.map((x) => x.kneeRatio).filter((v) => v != null), 0.2),
-      heelLift: median(bottom.map((x) => x.heelLift)),
+      heelLift: median(bottom.map((x) => x.heelLift).filter((v) => v != null)), // NaN, wenn die Füße nicht im Bild waren
       hipTilt: median(bottom.map((x) => x.hipTilt)),
       hipShift: median(bottom.map((x) => x.hipShift)),
       // Referenz: Oberkörperwinkel am tiefsten Punkt aus der Absenkphase
@@ -366,7 +393,7 @@ export class SquatAnalyzer {
     }
     // Asymmetrie nur, wenn beide Hüften im Stand sichtbar nebeneinander lagen
     // (Hüftbreite mind. 40 % der Fußbreite) – sonst ist der Wert reines Rauschen.
-    const hipsVisibleApart = this.base.hipWidth > 0.4 * Math.max(this.base.ankleDist, 0.05);
+    const hipsVisibleApart = this.base.hipWidth > 0.4 * Math.max(this.base.feetBoth ? this.base.ankleDist : this.base.kneeDist, 0.05);
     if (frontLike && hipsVisibleApart) {
       if (m.hipTilt > T.asymTilt.major) add("asymmetric", "major", m.hipTilt);
       else if (m.hipTilt > T.asymTilt.minor || Math.abs(m.hipShift) > T.asymShift) add("asymmetric", "minor", m.hipTilt);
@@ -382,11 +409,11 @@ export class SquatAnalyzer {
 
     const r3 = (v) => Math.round(v * 1000) / 1000;
     const frames = fr.map((x) => ({
-      t: Math.round(x.t), d: r3(x.d), depthRel: r3(x.depthRel), knee: r3(x.knee), trunk: r3(x.trunk),
-      kneeRatio: x.kneeRatio == null ? null : r3(x.kneeRatio), heelLift: r3(x.heelLift), hipTilt: r3(x.hipTilt),
+      t: Math.round(x.t), d: r3(x.d), depthRel: r3(x.depthRel), knee: x.knee == null ? null : r3(x.knee), trunk: r3(x.trunk),
+      kneeRatio: x.kneeRatio == null ? null : r3(x.kneeRatio), heelLift: x.heelLift == null ? null : r3(x.heelLift), hipTilt: r3(x.hipTilt),
       feetMove: x.feetMove == null ? null : r3(x.feetMove), swr: x.swr == null ? null : r3(x.swr),
     }));
-    const depthParts = { kneeVsHip: r3(kneeVsHip), hipDrop: r3(hipDrop), byKnee: r3(byKnee) };
-    return { index: this.reps.length + 1, view, metrics: m, depthParts, issues, score, ml, start: rep.start, end: endT, keyT: fr[bottomIdx].t, frames };
+    const depthParts = { kneeVsHip: r3(kneeVsHip), hipDrop: r3(hipDrop), byKnee: knees.length ? r3(byKnee) : null };
+    return { index: this.reps.length + 1, view, noFeet: !this.base.feet, metrics: m, depthParts, issues, score, ml, start: rep.start, end: endT, keyT: fr[bottomIdx].t, frames };
   }
 }

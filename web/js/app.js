@@ -206,7 +206,7 @@ async function startLive() {
     running = true;
     voice.say(analyzer.requireStartGesture
       ? activeEx.voice.intro
-      : "Ganzer Körper ins Bild, dann geht's los.", { force: true });
+      : "Stell dich so hin, dass du möglichst ganz im Bild bist. Dann geht's los.", { force: true });
     requestAnimationFrame(() => liveLoop(my));
   } catch (e) {
     if (my !== session) return;
@@ -591,7 +591,7 @@ function renderResult(reps, sum, trace, view, ex = activeEx) {
     // Nichts erkannt → kein Lob, sondern Hilfe, woran es gelegen haben kann
     const checks = ex.tennis
       ? ["Ganzer Körper inkl. Schlagarm im Bild – auch beim Ausholen und Durchschwingen", "Richtigen Schlag gewählt (Aufschlag, Vorhand oder Rückhand) und die richtige Schlaghand", "Gutes Licht, Kamera ruhig aufgestellt, Abstand ca. 3–5 m"]
-      : ["Ganzer Körper von Kopf bis Fuß im Bild", "Volle Wiederholungen gemacht (ganz runter und wieder ganz hoch)", "Gutes Licht, Kamera ruhig aufgestellt, Abstand ca. 2–3 m"];
+      : ["Körper mindestens von den Schultern bis zu den Knien im Bild, am besten ganz", "Volle Wiederholungen gemacht (ganz runter und wieder ganz hoch)", "Gutes Licht, Kamera ruhig aufgestellt, Abstand ca. 2–3 m"];
     tips.innerHTML = `<div class="tip"><div class="tip-head"><b>Woran es liegen kann</b></div>
       <div class="tip-sec how"><span class="tip-label">Prüfe beim nächsten Mal</span><ol>${checks.map((c) => `<li>${c}</li>`).join("")}</ol></div></div>`;
   } else if (!sum.ranked.length) tips.innerHTML = `<p class="ok">Keine Fehler erkannt – stark!</p>`;
@@ -610,7 +610,7 @@ function renderResult(reps, sum, trace, view, ex = activeEx) {
       ${r.drill ? `<div class="tip-sec drill"><span class="tip-label">Übung</span><p>${r.drill}</p></div>` : ""}`;
     tips.appendChild(el);
   });
-  const note = ex.viewNote(view);
+  const note = ex.viewNote(view, reps);
   if (note) tips.insertAdjacentHTML("beforeend", `<p class="hint">${note}</p>`);
   const vo = videoInfo?.objects;
   if (ex.tennis && mode === "video" && vo?.enabled && lastExport) {

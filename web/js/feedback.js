@@ -96,7 +96,7 @@ export function summarize(reps, issues = ISSUES, unit = { one: "Wiederholung", m
   }));
   const avg = reps.length ? Math.round(reps.reduce((s, r) => s + r.score, 0) / reps.length) : 0;
   let headline;
-  if (!reps.length) headline = `${unit.none}. Achte darauf, dass dein ganzer Körper im Bild ist.`;
+  if (!reps.length) headline = `${unit.none}. Achte darauf, dass du mindestens von den Schultern bis zu den Knien im Bild bist.`;
   else if (!ranked.length) headline = `Saubere Technik. In keiner ${unit.dat ?? unit.one} wurde ein Fehler erkannt.`;
   else headline = `Wichtigster Punkt fürs nächste Mal: ${ranked[0].title}.`;
   return { avgScore: avg, ranked, headline };

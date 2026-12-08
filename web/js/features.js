@@ -40,6 +40,17 @@ export function angleFromVertical(bottom, top) {
 }
 
 const vis = (p) => p?.visibility ?? 1;
+const inside = (p, m = 0) => !!p && p.x >= m && p.x <= 1 - m && p.y >= m && p.y <= 1 - m;
+/** Abstand zum Bildrand, ab dem Füße und Kopf als "im Bild" gelten (direkt am Rand sind die Punkte nur geschätzt). */
+export const EDGE = 0.02;
+/**
+ * Punkt liegt im Bild und ist sichtbar. MediaPipe schätzt auch Punkte außerhalb des Bildes und gibt
+ * ihnen trotzdem eine hohe Sichtbarkeit (am echten Modell gemessen: 0,7–0,9 für abgeschnittene Knöchel).
+ * Deshalb zählen hier zuerst die Koordinaten.
+ */
+export const inFrame = (p, m = 0) => inside(p, m) && vis(p) >= 0.5;
+/** Sichtbarkeit, wobei Punkte außerhalb des Bildes als unsichtbar gelten. */
+export const effVis = (p) => (inside(p) ? vis(p) : 0);
 
 /**
  * Berechnet alle Rohmerkmale eines Frames.
@@ -61,6 +72,11 @@ export function computeFrame(lm, aspect = 1) {
 
   const leftVis = (vis(ls) + vis(lh) + vis(lk) + vis(la)) / 4;
   const rightVis = (vis(rs) + vis(rh) + vis(rk) + vis(ra)) / 4;
+  // Kern = Schulter, Hüfte, Knie. Das reicht zum Zählen, auch wenn Füße oder Kopf abgeschnitten sind.
+  const core = (ids) => { const v = ids.map((i) => effVis(lm[i])); return { mean: (v[0] + v[1] + v[2]) / 3, min: Math.min(...v) }; };
+  const coreL = core([LM.L_SHOULDER, LM.L_HIP, LM.L_KNEE]), coreR = core([LM.R_SHOULDER, LM.R_HIP, LM.R_KNEE]);
+  const coreBest = coreL.mean >= coreR.mean ? coreL : coreR;
+  const feetL = inFrame(lm[LM.L_ANKLE], EDGE), feetR = inFrame(lm[LM.R_ANKLE], EDGE);
 
   const kneeL = angle(lh, lk, la), kneeR = angle(rh, rk, ra);
   const hipL = angle(ls, lh, lk), hipR = angle(rs, rh, rk);
@@ -79,6 +95,10 @@ export function computeFrame(lm, aspect = 1) {
     shoulderWidthRatio: Math.abs(ls.x - rs.x) / torsoLen,
     leftVis, rightVis,
     visibility: Math.max(leftVis, rightVis),
+    coreVis: coreBest.mean,
+    coreMin: coreBest.min, // schwächstes der drei Gelenke: fehlt eines ganz, lässt sich nichts messen
+    feetL, feetR, feetBoth: feetL && feetR, feetBest: best === "L" ? feetL : feetR,
+    thighFromVertical: angleFromVertical(S.knee, S.hip),
     minVisibility: Math.min(leftVis, rightVis),
     kneeL, kneeR, hipL, hipR, ankleL, ankleR,
     kneeAngle: Math.min(leftVis, rightVis) > 0.6 ? (kneeL + kneeR) / 2 : S.knee_angle,

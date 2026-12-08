@@ -1,13 +1,15 @@
 // Liegestütz-Analyse (seitliche Aufnahme).
 // Wiederholungen über den Ellbogenwinkel, Körperlinie über die Abweichung der Hüfte
-// von der Linie Schulter → Knöchel.
-import { angle, dist } from "./features.js";
+// von der Linie Schulter → Knöchel. Sind die Füße nicht im Bild, wird die Linie
+// Schulter → Knie verwendet (Ergebnis fast gleich, siehe KNEE_ALONG).
+import { angle, dist, inFrame, effVis, EDGE } from "./features.js";
 import { HandRaise } from "./gesture.js";
 
 const median = (a) => { if (!a.length) return NaN; const s = [...a].sort((x, y) => x - y); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 
 export const PUSHUP_T = {
   minVisibility: 0.5,
+  minJointVisibility: 0.2,       // jedes benötigte Gelenk muss außerhalb einer Wdh. mindestens so gut sichtbar sein
   plankMaxTilt: 35,              // Körperlinie max. Grad gegen die Horizontale
   plankMinElbow: 145,            // Arme gestreckt in der Startposition
   setupFrames: 12,
@@ -24,6 +26,7 @@ export const PUSHUP_T = {
   maxRepSec: 8,
 };
 const PRIORITY = ["hip_sag", "shallow", "hip_pike", "no_lockout", "head_drop", "too_fast"];
+const KNEE_ALONG = 0.68; // Das Knie liegt bei etwa 68 % der Strecke Schulter → Knöchel
 
 export class PushupAnalyzer {
   constructor({ onRep = () => {}, onFinish = () => {}, onEvent = () => {}, requireStartGesture = false, stopGesture = false } = {}) {
@@ -36,6 +39,7 @@ export class PushupAnalyzer {
     this.state = this.requireStartGesture ? "waiting" : "setup"; // waiting | setup | up | down | paused | finished
     this.base = null;
     this.setupCount = 0;
+    this.setupEnd = null;
     this.rep = null;
     this.reps = [];
     this.trace = [];
@@ -49,28 +53,38 @@ export class PushupAnalyzer {
   /** Kamera wurde gewechselt: laufende Wdh. verwerfen, Position neu erfassen (Satz läuft weiter). */
   cameraChanged() {
     if (["up", "down", "paused"].includes(this.state)) {
-      Object.assign(this, { state: "setup", base: null, setupCount: 0, rep: null, topElbow: 0, offPlank: 0 });
+      Object.assign(this, { state: "setup", base: null, setupCount: 0, setupEnd: null, rep: null, topElbow: 0, offPlank: 0 });
     }
   }
 
   _frame(lm, aspect) {
     const P = (i) => ({ x: lm[i].x * aspect, y: lm[i].y, v: lm[i].visibility ?? 1 });
-    const sideVis = (ids) => ids.reduce((s, i) => s + (lm[i].visibility ?? 1), 0) / ids.length;
-    const lv = sideVis([11, 13, 15, 23, 27]), rv = sideVis([12, 14, 16, 24, 28]);
+    // Sichtbarkeit je Körperseite. Ende der Körperlinie: Knöchel, oder das Knie, wenn die Füße nicht im Bild sind.
+    const fixedEnd = this.base?.end;
+    const endVis = (ank, knee) => (fixedEnd === "ankle" ? effVis(lm[ank]) : fixedEnd === "knee" ? effVis(lm[knee]) : Math.max(effVis(lm[ank]), effVis(lm[knee])));
+    const sideVis = (ids, ank, knee) => (ids.reduce((s, i) => s + effVis(lm[i]), 0) + endVis(ank, knee)) / (ids.length + 1);
+    const sideMin = (ids, ank, knee) => Math.min(...ids.map((i) => effVis(lm[i])), endVis(ank, knee));
+    const lv = sideVis([11, 13, 15, 23], 27, 25), rv = sideVis([12, 14, 16, 24], 28, 26);
     const L = (this.base?.side ?? (lv >= rv ? "L" : "R")) === "L";
-    const sh = P(L ? 11 : 12), el = P(L ? 13 : 14), wr = P(L ? 15 : 16), hip = P(L ? 23 : 24), ank = P(L ? 27 : 28), ear = P(L ? 7 : 8);
-    const bodyLen = dist(sh, ank) || 1e-3;
-    const u = { x: (ank.x - sh.x) / bodyLen, y: (ank.y - sh.y) / bodyLen };
+    const visMin = L ? sideMin([11, 13, 15, 23], 27, 25) : sideMin([12, 14, 16, 24], 28, 26);
+    const end = fixedEnd ?? (inFrame(lm[L ? 27 : 28], EDGE) ? "ankle" : "knee");
+    const sh = P(L ? 11 : 12), el = P(L ? 13 : 14), wr = P(L ? 15 : 16), hip = P(L ? 23 : 24), ear = P(L ? 7 : 8);
+    const far = end === "ankle" ? P(L ? 27 : 28) : P(L ? 25 : 26);
+    const bodyLen = dist(sh, far) || 1e-3;
+    const u = { x: (far.x - sh.x) / bodyLen, y: (far.y - sh.y) / bodyLen };
     const sgn = u.x >= 0 ? 1 : -1;
     const dev = (p) => ((u.x * (p.y - sh.y) - u.y * (p.x - sh.x)) * sgn) / bodyLen; // + = unter der Linie
     const elbow = angle(sh, el, wr);
     return {
       side: L ? "L" : "R",
+      end,
       visibility: Math.max(lv, rv),
+      visMin, // schwächstes benötigtes Gelenk: fehlt eines ganz, lässt sich nichts messen
       elbow,
-      tilt: (Math.atan2(Math.abs(ank.y - sh.y), Math.abs(ank.x - sh.x)) * 180) / Math.PI,
+      tilt: (Math.atan2(Math.abs(far.y - sh.y), Math.abs(far.x - sh.x)) * 180) / Math.PI,
       hipDev: dev(hip),
-      earDev: dev(ear),
+      // Kopf nicht im Bild -> nicht prüfen. Mit der kürzeren Linie (bis zum Knie) auf die volle Körperlänge umrechnen.
+      earDev: inFrame(lm[L ? 7 : 8], EDGE) ? dev(ear) * (end === "knee" ? KNEE_ALONG : 1) : null,
       torsoLen: dist(sh, hip) || 1e-3,
       meter: (170 - elbow) / (170 - PUSHUP_T.targetElbow),
     };
@@ -87,18 +101,20 @@ export class PushupAnalyzer {
       if (g >= 1) { this.state = "setup"; this.onEvent("start"); return { status: "setup", message: "Seitlich zur Kamera in die Liegestütz-Position" }; }
       return { status: "waiting", message: g > 0 ? `Hand oben halten … ${Math.round(g * 100)} %` : "Hand über den Kopf heben zum Starten", gesture: g };
     }
-    if (f.visibility < T.minVisibility) return { status: "low_vis", message: "Ganzer Körper muss seitlich sichtbar sein" };
+    if (f.visibility < T.minVisibility || ((this.state === "setup" || this.state === "up") && f.visMin < T.minJointVisibility)) return { status: "low_vis", message: "Schultern, Arme, Hüfte und Knie müssen seitlich im Bild sein" };
 
     const inPlank = f.tilt < T.plankMaxTilt;
     if (this.state === "setup") {
-      this.setupCount = inPlank && f.elbow > T.plankMinElbow ? this.setupCount + 1 : 0;
+      // Füße während des Einrichtens ins Bild gekommen oder verschwunden -> neu zählen
+      this.setupCount = inPlank && f.elbow > T.plankMinElbow && (this.setupEnd ?? f.end) === f.end ? this.setupCount + 1 : 0;
+      this.setupEnd = f.end;
       if (this.setupCount >= T.setupFrames) {
-        this.base = { side: f.side, view: "side" };
+        this.base = { side: f.side, view: "side", end: f.end };
         this.state = "up";
         this.topElbow = f.elbow;
         this.armed = true;
         this.onEvent("calibrated", "side");
-        return { status: "up", message: "Bereit – los geht's!", depth: 0 };
+        return { status: "up", message: f.end === "knee" ? "Bereit. Füße nicht im Bild: Körperlinie wird bis zum Knie gemessen." : "Bereit – los geht's!", depth: 0 };
       }
       return { status: "calibrating", message: f.tilt > 60 ? "Seitlich zur Kamera in die Liegestütz-Position gehen" : "Arme strecken, Körper gerade halten …" };
     }
@@ -156,7 +172,7 @@ export class PushupAnalyzer {
       minElbow,
       topElbow: rep.top,
       hipDev: median(fr.map((x) => x.hipDev)),
-      earDev: median(fr.map((x) => x.earDev)),
+      earDev: median(fr.map((x) => x.earDev).filter((v) => v != null)), // NaN, wenn der Kopf nicht im Bild war
       descentSec: (fr[bottomIdx].t - rep.start) / 1000,
       durationSec: (endT - rep.start) / 1000,
     };
@@ -173,6 +189,6 @@ export class PushupAnalyzer {
     if (m.descentSec < T.tooFastSec) add("too_fast", "minor", m.descentSec);
     issues.sort((a, b) => (a.severity === b.severity ? PRIORITY.indexOf(a.key) - PRIORITY.indexOf(b.key) : a.severity === "major" ? -1 : 1));
     const score = Math.max(0, 100 - issues.reduce((s, i) => s + (i.severity === "major" ? 25 : 12), 0));
-    return { index: this.reps.length + 1, view: "side", metrics: m, issues, score, start: rep.start, end: endT, keyT: fr[bottomIdx].t };
+    return { index: this.reps.length + 1, view: "side", noFeet: this.base.end === "knee", metrics: m, issues, score, start: rep.start, end: endT, keyT: fr[bottomIdx].t };
   }
 }

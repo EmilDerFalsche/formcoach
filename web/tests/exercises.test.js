@@ -28,7 +28,12 @@ function pushPose(s, o = {}) {
   const kn = [sh[0] + u[0] * 0.72 * L, sh[1] + u[1] * 0.72 * L + off * 0.5 * L];
   const ear = [sh[0] - u[0] * 0.07, sh[1] - u[1] * 0.07 + (o.headDrop ? 0.1 * L : -0.01)];
   const p = { nose: [ear[0] - 0.02, ear[1] + 0.01], lear: ear, rear: ear, lsh: sh, rsh: sh, lel: el, rel: el, lwr: wr, rwr: wr, lhip: hip, rhip: hip, lkn: kn, rkn: kn, lank: ank, rank: ank, lheel: [0.86, 0.8], rheel: [0.86, 0.8], lfoot: [0.9, 0.81], rfoot: [0.9, 0.81] };
-  return toLm(p, { rsh: 0.6, rel: 0.6, rwr: 0.6, rhip: 0.6, rank: 0.6 });
+  let lm = toLm(p, { rsh: 0.6, rel: 0.6, rwr: 0.6, rhip: 0.6, rank: 0.6 });
+  // Kamera zu nah: Füße rechts aus dem Bild (MediaPipe schätzt sie außerhalb, x > 1)
+  if (o.cropFeet) lm = lm.map((q) => { const x = q.x * 1.25; return x > 1 ? { ...q, x, visibility: 0.2 } : { ...q, x }; });
+  // Kopf oben/links aus dem Bild
+  if (o.cropHead) for (const i of [0, 7, 8]) lm[i] = { ...lm[i], x: -0.05, visibility: 0.2 };
+  return lm;
 }
 const standing = (handUp) => toLm({ nose: [0.5, 0.2], lsh: [0.46, 0.3], rsh: [0.54, 0.3], lhip: [0.48, 0.55], rhip: [0.52, 0.55], lank: [0.48, 0.9], rank: [0.52, 0.9], lkn: [0.48, 0.72], rkn: [0.52, 0.72], lwr: handUp ? [0.46, 0.02] : [0.44, 0.55], rwr: [0.56, 0.55], lel: [0.45, 0.42], rel: [0.55, 0.42] });
 
@@ -169,11 +174,25 @@ export function runExerciseTests() {
     ["Liegestütz – Po zu hoch", { pike: 0.12 }, ["hip_pike"]],
     ["Liegestütz – Arme oben nicht gestreckt", { noLockout: true }, ["no_lockout"]],
     ["Liegestütz – Kopf hängt", { headDrop: true }, ["head_drop"]],
+    ["Liegestütz ohne Füße – sauber", { cropFeet: true }, []],
+    ["Liegestütz ohne Füße – zu wenig Tiefe", { cropFeet: true, shallow: true }, ["shallow"]],
+    ["Liegestütz ohne Füße – Hüfte hängt durch", { cropFeet: true, sag: 0.1 }, ["hip_sag"]],
+    ["Liegestütz ohne Füße – Po zu hoch", { cropFeet: true, pike: 0.12 }, ["hip_pike"]],
+    ["Liegestütz ohne Füße – Kopf hängt", { cropFeet: true, headDrop: true }, ["head_drop"]],
+    ["Liegestütz ohne Kopf im Bild – Kopfhaltung nicht prüfbar", { cropHead: true, headDrop: true }, []],
   ];
+  {
+    // Hände und Unterarme links aus dem Bild: Ellbogenwinkel nicht messbar -> nichts zählen
+    const a = new PushupAnalyzer(); let t = 0, last = null;
+    const push = (s) => { last = a.update(pushPose(s).map((q, i) => ([15, 16].includes(i) ? { ...q, x: -0.05, visibility: 0.2 } : q)), t, 1); t += 1000 / 30; };
+    for (let i = 0; i < 20; i++) push(0);
+    for (let i = 0; i <= 30; i++) push(i / 30); for (let i = 30; i >= 0; i--) push(i / 30);
+    out.push({ name: "Liegestütz – Hände nicht im Bild: Hinweis statt Zählen", ok: a.reps.length === 0 && last.status === "low_vis", reps: a.reps.length, view: a.view, found: [last.status] });
+  }
   for (const [name, o, expect] of pushCases) {
     const { a } = runPushups(o);
     const found = keys(a);
-    out.push({ name, ok: a.reps.length === 3 && same(found, expect), reps: a.reps.length, view: a.view, found: sorted(found), metrics: a.reps[0]?.metrics ?? a.discardedSwings?.[0] });
+    out.push({ name, ok: a.reps.length === 3 && same(found, expect) && a.reps.every((r) => r.noFeet === !!o.cropFeet), reps: a.reps.length, view: a.view, found: sorted(found), metrics: a.reps[0]?.metrics ?? a.discardedSwings?.[0] });
   }
   {
     const { a, finished } = runPushups({}, 2, { gestures: true });

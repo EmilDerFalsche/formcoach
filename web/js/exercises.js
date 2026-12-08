@@ -197,14 +197,17 @@ export const EXERCISES = {
     meter: { max: 1.2, label: "parallel" },
     chart: { line: "Hüfttiefe", ref: 1, refLabel: "parallel", max: 1.3 },
     howto: [
-      ["i-phone", "Handy auf Hüfthöhe", "2–3 m Abstand, ganzer Körper inklusive Füße im Bild."],
+      ["i-phone", "Handy auf Hüfthöhe", "2–3 m Abstand, am besten ganzer Körper im Bild. Mindestens Schultern bis Knie. Ohne Füße im Bild werden die Fersen nicht geprüft."],
       ["i-eye", "Perspektive wählen", "<em>Seitlich:</em> Tiefe, Oberkörper, Fersen. <em>Frontal:</em> Knie und Symmetrie."],
       ["i-target", "Kurz stillstehen", "Zu Beginn aufrecht stehen, bis „Kalibriert“ erscheint. Dann loslegen."],
     ],
     startHint: START_HINT_STAND,
     stopHint: "Hand heben = Satz beenden",
     voice: { intro: "Stell dich hin und heb eine Hand über den Kopf, um zu starten.", ready: "Los geht's! Zum Beenden Hand heben.", afterStart: "Satz startet. Stell dich ruhig hin." },
-    viewNote: (v) => (v === "side" ? "Seitliche Aufnahme: Knie-nach-innen und Asymmetrie wurden nicht geprüft." : v === "front" ? "Frontale Aufnahme: Oberkörper-Vorlage wurde nicht geprüft." : ""),
+    viewNote: (v, reps = []) => [
+      v === "side" ? "Seitliche Aufnahme: Knie-nach-innen und Asymmetrie wurden nicht geprüft." : v === "front" ? "Frontale Aufnahme: Oberkörper-Vorlage wurde nicht geprüft." : "",
+      reps.some((r) => r.noFeet) ? "Die Füße waren nicht im Bild: Die Fersen wurden nicht geprüft, und die Tiefe ist etwas ungenauer." : "",
+    ].filter(Boolean).join(" "),
     metricLines: (r, view) => {
       const m = r.metrics;
       return [
@@ -223,14 +226,15 @@ export const EXERCISES = {
     meter: { max: 1.2, label: "90°" },
     chart: { line: "Ellbogenbeugung", ref: 1, refLabel: "Ellbogen 90°", max: 1.3 },
     howto: [
-      ["i-phone", "Handy seitlich auf Bodenhöhe", "1,5–2,5 m Abstand, flach auf den Boden gestellt. Kopf bis Füße müssen im Bild sein."],
+      ["i-phone", "Handy seitlich auf Bodenhöhe", "1,5–2,5 m Abstand, flach auf den Boden gestellt. Am besten Kopf bis Füße im Bild, mindestens Schultern, Arme und Knie."],
       ["i-eye", "Seitlich zur Kamera", "Nur so lassen sich Ellbogenwinkel und Körperlinie messen."],
       ["i-target", "Start & Pause", "Hand heben, dann in die Liegestütz-Position. Zum Beenden aufstehen und Hand heben."],
     ],
     startHint: "Kurz halten, dann seitlich zur Kamera in die Liegestütz-Position gehen.",
     stopHint: "Aufstehen + Hand heben = Satz beenden",
     voice: { intro: "Heb eine Hand über den Kopf, um zu starten. Dann seitlich in die Liegestütz-Position.", ready: "Position erkannt. Los geht's!", afterStart: "Geh seitlich zur Kamera in die Liegestütz-Position." },
-    viewNote: () => "Liegestütze werden von der Seite bewertet: Tiefe, Körperlinie, Kopfhaltung und Strecken der Arme.",
+    viewNote: (v, reps = []) => "Liegestütze werden von der Seite bewertet: Tiefe, Körperlinie, Kopfhaltung und Strecken der Arme."
+      + (reps.some((r) => r.noFeet) ? " Die Füße waren nicht im Bild: Die Körperlinie wurde von der Schulter bis zum Knie gemessen." : ""),
     metricLines: (r) => {
       const m = r.metrics;
       return [
@@ -306,7 +310,7 @@ export const exerciseOf = (id) => EXERCISES[id] ?? EXERCISES.squat;
 // ---------- Verständliche Erklärungen für Kniebeuge & Liegestütz ----------
 const pct = (v) => `${Math.round(Math.abs(v) * 100)} %`;
 Object.assign(SQUAT_ISSUES.shallow, {
-  seen: (m) => `Deine Hüfte blieb im tiefsten Punkt über Kniehöhe (Kniewinkel ${deg(m.kneeMin)}). Ziel: Hüftfalte mindestens auf Kniehöhe.`,
+  seen: (m) => `Deine Hüfte blieb im tiefsten Punkt über Kniehöhe${fin(m.kneeMin) ? ` (Kniewinkel ${deg(m.kneeMin)})` : ""}. Ziel: Hüftfalte mindestens auf Kniehöhe.`,
   why: "Erst ab paralleler Tiefe arbeiten Gesäß und Oberschenkel über den vollen Bewegungsumfang – flache Kniebeugen trainieren nur einen Teil.",
 });
 Object.assign(SQUAT_ISSUES.forward_lean, {
