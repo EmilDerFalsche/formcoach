@@ -9,7 +9,7 @@
   <title>Formcoach</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
-  <link rel="apple-touch-icon" href="icon.svg" />
+  <link rel="apple-touch-icon" href="icon-180.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,700;1,9..144,500&family=Work+Sans:wght@400;500;600&display=swap" />
@@ -70,8 +70,8 @@
 
     <div class="ptabs" role="tablist">
       <h2 class="h-serif">Zuletzt</h2>
-      <button class="on" data-tab="grid">Bilder</button>
-      <button data-tab="chart">Verlauf</button>
+      <button class="on" data-tab="grid" role="tab" aria-selected="true">Bilder</button>
+      <button data-tab="chart" role="tab" aria-selected="false">Verlauf</button>
     </div>
     <div class="set-grid" id="home-grid"></div>
     <div class="empty-state" id="home-empty" hidden>
@@ -79,7 +79,7 @@
       <p>Nimm deinen ersten Satz auf. Danach findest du hier ein Standbild davon.</p>
     </div>
     <section class="home-progress" id="home-progress" hidden>
-      <canvas id="home-chart" height="170"></canvas>
+      <canvas id="home-chart" height="170" role="img" aria-label="Punkte pro Satz im Verlauf"></canvas>
       <p class="hint">Punkte pro Satz, die letzten 30. Je höher, desto sauberer.</p>
     </section>
 
@@ -229,8 +229,8 @@
       <canvas id="overlay"></canvas>
       <div class="hud top">
         <div class="pill" id="hud-view">Ansicht: –</div>
-        <div id="hud-status" class="status">Lade Modell …</div>
-        <div class="reps"><span id="hud-reps">0</span><small id="hud-unit">Wdh.</small></div>
+        <div id="hud-status" class="status" role="status" aria-live="polite">Lade Modell …</div>
+        <div class="reps" aria-label="Gezählt"><span id="hud-reps">0</span><small id="hud-unit">Wdh.</small></div>
       </div>
       <div class="depth-bar" aria-label="Tiefe">
         <div id="depth-fill"></div>
@@ -243,13 +243,13 @@
         <div class="gesture-bar"><div id="gesture-fill"></div></div>
       </div>
       <div class="hud bottom">
-        <div id="hud-feedback" class="feedback"></div>
+        <div id="hud-feedback" class="feedback" aria-live="assertive"></div>
         <div class="stop-hint"><svg><use href="#i-hand" /></svg><span id="stop-hint-text">Hand heben = Satz beenden</span></div>
       </div>
-      <div id="loading" class="loading"><div class="spinner"></div><p id="loading-text">Lade KI-Modell …</p></div>
+      <div id="loading" class="loading" role="status" aria-live="polite"><div class="spinner"></div><p id="loading-text">Lade KI-Modell …</p><button class="btn primary" id="btn-retry" hidden>Nochmal versuchen</button></div>
     </div>
     <div class="controls floating">
-      <button id="btn-stop" class="btn stop"><span class="stop-dot"></span>Satz beenden</button>
+      <button id="btn-stop" class="btn stop"><span class="stop-dot"></span><span id="btn-stop-text">Satz beenden</span></button>
       <button id="btn-flip" class="btn flip" aria-label="Kamera umdrehen" title="Kamera umdrehen" hidden><svg><use href="#i-flip" /></svg></button>
     </div>
   </section>
@@ -274,7 +274,7 @@
 
     <section class="panel" id="chart-panel">
       <h2 class="panel-title">Bewegungsverlauf</h2>
-      <canvas id="res-chart" height="160"></canvas>
+      <canvas id="res-chart" height="160" role="img" aria-label="Bewegungsverlauf des Satzes"></canvas>
       <div class="legend">
         <span><i class="lg-line"></i><span id="lg-line-label">Hüfttiefe</span></span>
         <span><i class="lg-dash"></i><span id="lg-ref-label">parallel</span></span>

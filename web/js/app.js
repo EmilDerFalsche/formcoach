@@ -1,4 +1,4 @@
-import { initPose, detect, drawPose, initObjects, detectObjects, drawObjects } from "./pose.js";
+import { initPose, warmUpPose, startPoseClock, detect, drawPose, initObjects, detectObjects, drawObjects } from "./pose.js";
 import { THRESHOLDS } from "./squatAnalyzer.js";
 import { PUSHUP_T } from "./pushupAnalyzer.js";
 import { TENNIS_T } from "./tennisAnalyzer.js";
@@ -30,6 +30,7 @@ let lastStatus = "";
 let lastExport = null;
 let activeEx = EXERCISES.squat;   // Übung des laufenden / angezeigten Satzes
 let videoInfo = null;             // Diagnose der Video-Analyse (für Export und Hinweise)
+let lastChart = null;             // zuletzt gezeichnetes Ergebnis-Diagramm (zum Neuzeichnen)
 
 // ---------- Übungsauswahl ----------
 const sel = { exercise: "squat", stroke: "serve", hand: "R" };
@@ -62,6 +63,8 @@ function show(id) {
   document.body.classList.toggle("on-home", id === "screen-home");
   window.scrollTo(0, 0);
   syncHistory();
+  // Diagramme erst zeichnen, wenn die Seite sichtbar ist (vorher ist ihre Breite 0)
+  if (id === "screen-result" && lastChart) requestAnimationFrame(() => drawChart(...lastChart));
 }
 
 // ---------- Zurück-Taste / Zurück-Wischen ----------
@@ -138,6 +141,9 @@ function saveSettings() {
 async function prepare(my) {
   ring.reset();
   $("loading").hidden = false;
+  $("loading").classList.remove("error");
+  $("btn-retry").hidden = true;
+  $("btn-stop-text").textContent = "Satz beenden";
   $("loading-text").textContent = "Lade KI-Modell …";
   voice.enabled = $("opt-voice").checked;
   await initPose($("opt-model").value);
@@ -154,6 +160,7 @@ async function prepare(my) {
     onFinish: () => setTimeout(finish, 0),
     requireStartGesture: gestures,
     stopGesture: gestures,
+    video: mode === "video", // Video: Bewegungen vor der Kalibrierung nachträglich werten
   });
   $("stage").classList.toggle("gestures", gestures);
   // Anzeigen an die Übung anpassen
@@ -203,18 +210,44 @@ async function startLive() {
     if (my !== session) { lock?.release().catch(() => {}); return; }
     wakeLock = lock;
     $("loading").hidden = true;
+    startPoseClock(performance.now());
     running = true;
     voice.say(analyzer.requireStartGesture
       ? activeEx.voice.intro
       : "Stell dich so hin, dass du möglichst ganz im Bild bist. Dann geht's los.", { force: true });
-    requestAnimationFrame(() => liveLoop(my));
+    scheduleLive(my);
   } catch (e) {
     if (my !== session) return;
     console.error(e);
-    $("loading-text").textContent = e.name === "NotAllowedError"
-      ? "Kamerazugriff verweigert. Bitte in den Browser-Einstellungen erlauben."
-      : `Kamera konnte nicht gestartet werden (${e.message}). Hinweis: Die Kamera funktioniert nur über HTTPS oder localhost.`;
+    showStartError(startErrorText(e), startLive);
   }
+}
+
+/** Verständlicher Text für Fehler beim Start (Modell, Kamera, Video). */
+function startErrorText(e) {
+  switch (e?.name) {
+    case "ModelLoadError": return e.message;
+    case "NotAllowedError": case "SecurityError":
+      return "Kamerazugriff verweigert. Bitte in den Browser-Einstellungen die Kamera für diese Seite erlauben.";
+    case "NotFoundError": case "OverconstrainedError":
+      return "Keine passende Kamera gefunden. Probier in den Einstellungen die andere Kamera (Front/Rück).";
+    case "NotReadableError": case "AbortError":
+      return "Die Kamera wird gerade von einer anderen App benutzt. Schließ die andere App und versuch es noch einmal.";
+    default:
+      return `Start fehlgeschlagen: ${e?.message ?? e}`;
+  }
+}
+
+/** Fehler im Ladebildschirm anzeigen, mit „Nochmal versuchen“ (wenn sinnvoll). */
+function showStartError(text, retry) {
+  $("loading").hidden = false;
+  $("loading").classList.add("error");
+  $("loading-text").textContent = text;
+  $("hud-status").textContent = "";
+  $("btn-stop-text").textContent = "Zurück";
+  const b = $("btn-retry");
+  b.hidden = !retry;
+  b.onclick = retry ? () => retry() : null;
 }
 
 const openCamera = (front) => navigator.mediaDevices.getUserMedia({
@@ -267,11 +300,47 @@ async function flipCamera() {
 }
 $("btn-flip").addEventListener("click", flipCamera);
 
+// Jedes Kamerabild genau einmal auswerten: requestVideoFrameCallback meldet sich nur bei einem neuen Bild.
+// requestAnimationFrame (Rückfall für ältere Browser) läuft oft schneller als die Kamera (60–120 Hz statt 30 Hz)
+// und würde dasselbe Bild mehrmals durch das Modell schicken – das kostet Akku und macht das Handy warm.
+const hasVFC = "requestVideoFrameCallback" in HTMLVideoElement.prototype;
+let lastVideoTime = -1;
+function scheduleLive(my) {
+  if (hasVFC) video.requestVideoFrameCallback(() => liveLoop(my));
+  else requestAnimationFrame(() => liveLoop(my));
+}
 function liveLoop(my) {
   if (my !== session || !running) return;
-  if (!flipping && video.readyState >= 2) processFrame(performance.now());
-  requestAnimationFrame(() => liveLoop(my));
+  const fresh = hasVFC || video.currentTime !== lastVideoTime;
+  if (!flipping && fresh && video.readyState >= 2) {
+    lastVideoTime = video.currentTime;
+    processFrame(performance.now());
+  }
+  scheduleLive(my);
 }
+
+// Zurück in die App (z. B. nach einem Anruf): Bildschirmsperre wieder anfordern und die Kamera neu starten,
+// falls das System sie im Hintergrund beendet hat.
+document.addEventListener("visibilitychange", async () => {
+  if (document.visibilityState !== "visible" || mode !== "live" || !running) return;
+  const my = session;
+  if (!wakeLock || wakeLock.released) {
+    try { const l = await navigator.wakeLock?.request("screen"); if (my === session) wakeLock = l; else l?.release(); } catch {}
+  }
+  const track = stream?.getVideoTracks()[0];
+  if (track && track.readyState === "ended" && !flipping) {
+    try {
+      const s = await openCamera($("opt-front").checked);
+      if (my !== session) { s.getTracks().forEach((t) => t.stop()); return; }
+      stream = s;
+      video.srcObject = s;
+      await video.play();
+      sizeCanvas();
+      analyzer?.cameraChanged?.();
+      scheduleLive(my);
+    } catch (e) { console.error(e); toast("Kamera konnte nicht wieder gestartet werden."); }
+  } else if (video.paused) video.play().catch(() => {});
+});
 
 // ---------- Video-Upload ----------
 // ---------- Video-Analyse: Tempo-Stufen ----------
@@ -330,7 +399,7 @@ async function analyzeTennisVideo(total, slow, useObjects, preset) {
   for (let tr = 0; tr <= totalReal && my === session; tr += 1 / SCAN_FPS, n++) {
     await seekTo(tr * slow);
     if (my !== session) return;
-    const lm = detect(video);
+    const lm = detect(video, tr * 1000);
     drawPose(ctx, lm, {});
     if (lm) {
       const P = (i) => ({ x: lm[i].x * aspect, y: lm[i].y });
@@ -379,6 +448,7 @@ async function analyzeTennisVideo(total, slow, useObjects, preset) {
   let todo = 0, objTodo = 0;
   for (const w of windows) for (let tr = w.a; tr <= w.b; tr += stepFor(tr)) { todo++; if (objFor(tr)) objTodo++; }
   let done = 0;
+  startPoseClock(0); // Feinanalyse springt im Video zurück → neue Zeitbasis
   const tFine = performance.now();
   for (const w of windows) {
     for (let tr = w.a; tr <= w.b && my === session; tr += stepFor(tr), done++) {
@@ -429,7 +499,7 @@ async function startVideo(file) {
     video.srcObject = null;
     video.src = URL.createObjectURL(file);
     video.muted = true;
-    await new Promise((res, rej) => { video.onloadedmetadata = res; video.onerror = () => rej(new Error("Video kann nicht gelesen werden")); });
+    await new Promise((res, rej) => { video.onloadedmetadata = res; video.onerror = () => rej(new Error("Dieses Dateiformat kann der Browser nicht lesen. Bitte ein normales Handy-Video (MP4 oder MOV) wählen.")); });
     if (my !== session) return;
     sizeCanvas();
     $("loading").hidden = true;
@@ -441,21 +511,27 @@ async function startVideo(file) {
     const total = video.duration;
     if (!Number.isFinite(total) || total <= 0) throw new Error("Videolänge unbekannt – bitte als MP4 aufnehmen");
     const preset = VIDEO_PRESETS[$("opt-speed").value] ?? VIDEO_PRESETS.balanced;
+    startPoseClock(0);
     if (activeEx.tennis) await analyzeTennisVideo(total, slow, useObjects, preset);
     else await analyzeVideoLinear(total, preset);
+    if (my !== session || !running) return;
+    analyzer.finalize?.(); // Wiederholung, die das Videoende abschneidet
+    videoInfo.unfinished = !!analyzer.unfinishedRep;
+    if (!activeEx.tennis) await backfillSnapshots(my); // Zeiten = Videozeit (bei Tennis-Zeitlupe nicht)
     if (my === session && running) finish();
   } catch (e) {
     if (my !== session) return; // abgebrochen, kein echter Fehler
     console.error(e);
-    $("loading").hidden = false;
-    $("loading-text").textContent = `Fehler: ${e.message}`;
+    running = false;
+    showStartError(e?.name === "ModelLoadError" ? e.message : `Das Video konnte nicht analysiert werden. ${e.message}`,
+      e?.name === "ModelLoadError" ? () => startVideo(file) : null);
   }
 }
 
 // ---------- Gemeinsame Frame-Verarbeitung ----------
 function processFrame(t, { objects = false, progress = null } = {}) {
   const aspect = video.videoWidth / video.videoHeight;
-  const lm = detect(video);
+  const lm = detect(video, t);
   try { ring.push(t, video, lm, $("stage").classList.contains("mirror")); } catch (e) { /* Standbild ist optional */ }
   const objs = objects ? detectObjects(video) : null;
   if (objects && videoInfo) {
@@ -501,13 +577,34 @@ function onEvent(type, info) {
   }
 }
 
-function onRep(rep) {
-  const ex = activeEx;
-  // Standbild im Schlüsselmoment (tiefster Punkt / Treffpunkt), fehlerhafte Gelenke rot markiert
+/** Standbild im Schlüsselmoment (tiefster Punkt / Treffpunkt), fehlerhafte Gelenke rot markiert. */
+function snapshotFor(rep, ex = activeEx) {
   try {
     const joints = rep.issues.flatMap((i) => ex.joints[i.key] ?? []);
-    rep.snapshot = ring.snapshotAt(rep.keyT ?? rep.end, joints, !rep.issues.length) ?? undefined;
-  } catch (e) { console.warn("Standbild fehlgeschlagen", e); }
+    return ring.snapshotAt(rep.keyT ?? rep.end, joints, !rep.issues.length) ?? undefined;
+  } catch (e) { console.warn("Standbild fehlgeschlagen", e); return undefined; }
+}
+
+/**
+ * Video: Wiederholungen, die erst nachträglich gewertet wurden (vor der Kalibrierung), haben kein
+ * Standbild im Puffer. Dafür an den Schlüsselmoment zurückspringen und das Bild dort aufnehmen.
+ */
+async function backfillSnapshots(my) {
+  const missing = analyzer.reps.filter((r) => !r.snapshot && Number.isFinite(r.keyT ?? r.end));
+  for (const [i, r] of missing.entries()) {
+    setVideoStatus(`Standbilder ${i + 1} von ${missing.length} …`);
+    const t = r.keyT ?? r.end;
+    await seekTo(t / 1000);
+    if (my !== session) return;
+    const lm = detect(video);
+    ring.push(t, video, lm, false);
+    r.snapshot = snapshotFor(r);
+  }
+}
+
+function onRep(rep) {
+  const ex = activeEx;
+  rep.snapshot = snapshotFor(rep, ex);
   $("hud-reps").textContent = rep.index;
   const fb = $("hud-feedback");
   if (rep.issues.length) {
@@ -547,7 +644,7 @@ function finish() {
   lastExport = {
     app: "FormCoach", version: 3, exercise: ex.id, hand: ex.tennis ? sel.hand : undefined,
     date: new Date().toISOString(), mode, view,
-    baseline: analyzer.base, thresholds, discarded: analyzer.discarded, discardedSwings: analyzer.discardedSwings,
+    baseline: analyzer.base, thresholds, discarded: analyzer.discarded, discardedReasons: analyzer.discardLog, discardedSwings: analyzer.discardedSwings,
     video: mode === "video" ? videoInfo : undefined,
     reps: reps.map(({ ml, snapshot, ...r }) => ({ ...r, ml: ml ? { label: ml.label, confidence: ml.confidence } : null })),
     trace: trace.map((p) => ({ t: Math.round(p.t), d: Math.round(p.d * 1000) / 1000 })),
@@ -562,7 +659,7 @@ function finish() {
     const withSnap = reps.filter((r) => r.snapshot);
     if (withSnap.length) {
       const worst = [...withSnap].sort((a, b) => a.score - b.score)[0];
-      const cover = worst.score < 100 ? worst.snapshot : withSnap[Math.floor(withSnap.length / 2)].snapshot;
+      const cover = worst.issues.length ? worst.snapshot : withSnap[Math.floor(withSnap.length / 2)].snapshot;
       saveSnaps(row.client_id, { cover, reps: Object.fromEntries(withSnap.map((r) => [r.index, r.snapshot])) });
     }
     saveWorkout(row);
@@ -574,6 +671,12 @@ function finish() {
   show("screen-result");
 }
 
+/** Neutrale Namen für die Punktabzüge (auch kleine Abzüge unterhalb einer Fehlermeldung). */
+const POINT_LABEL = {
+  shallow: "Tiefe", forward_lean: "Oberkörper", hips_first: "Hüfte beim Hochkommen", heels_up: "Fersen",
+  knees_in: "Kniestellung", asymmetric: "Symmetrie", too_fast: "Tempo",
+  hip_sag: "Hüfte (durchhängen)", hip_pike: "Hüfte (zu hoch)", no_lockout: "Arme oben", head_drop: "Kopf",
+};
 const scoreClass = (s) => (s >= 85 ? "good" : s >= 60 ? "mid" : "bad");
 
 function renderResult(reps, sum, trace, view, ex = activeEx) {
@@ -612,6 +715,9 @@ function renderResult(reps, sum, trace, view, ex = activeEx) {
   });
   const note = ex.viewNote(view, reps);
   if (note) tips.insertAdjacentHTML("beforeend", `<p class="hint">${note}</p>`);
+  if (mode === "video" && videoInfo?.unfinished) {
+    tips.insertAdjacentHTML("beforeend", `<p class="hint">Die letzte Bewegung wurde nicht gezählt: Das Video endet, bevor du wieder hochgekommen bist. Lass die Aufnahme nach der letzten ${ex.unit.dat ?? ex.unit.one} noch kurz weiterlaufen.</p>`);
+  }
   const vo = videoInfo?.objects;
   if (ex.tennis && mode === "video" && vo?.enabled && lastExport) {
     let msg = "";
@@ -633,9 +739,12 @@ function renderResult(reps, sum, trace, view, ex = activeEx) {
     const issueText = r.issues.length ? r.issues.map((i) => `${ex.issues[i.key]?.title ?? i.key}${i.severity === "major" ? " (deutlich)" : ""}`).join(", ") : "Keine Fehler";
     const ml = r.ml ? `<li>KI-Einschätzung: <b>${ML_LABEL_TEXT[r.ml.label]}</b> (${Math.round(r.ml.confidence * 100)} %)</li>` : "";
     const lines = ex.metricLines(r, view).filter(Boolean).map((l) => `<li>${l}</li>`).join("");
+    // Wofür wie viele Punkte abgezogen wurden (stufenlose Punktzahl)
+    const pts = Array.isArray(r.points) && r.points.length
+      ? `<li class="pts">Punktabzug: ${r.points.map((p) => `${POINT_LABEL[p.key] ?? ex.issues[p.key]?.title ?? p.key} −${p.minus}`).join(", ")}</li>` : "";
     el.innerHTML = `<summary>${r.snapshot ? `<img class="rep-thumb" src="${r.snapshot}" alt="" />` : ""}<span class="rep-score ${cls}">${r.score}</span><span>${label} ${r.index}</span><small>${issueText}</small></summary>
       ${r.snapshot ? `<img class="rep-snap" src="${r.snapshot}" alt="Standbild ${label} ${r.index}" />` : ""}
-      <ul class="metrics">${lines}${ml}</ul>`;
+      <ul class="metrics">${pts}${r.partialStart ? "<li>Absenken nicht im Bild erkannt – Tempo nicht bewertet</li>" : ""}${lines}${ml}</ul>`;
     list.appendChild(el);
   });
   $("lg-line-label").textContent = ex.chart.line;
@@ -644,7 +753,17 @@ function renderResult(reps, sum, trace, view, ex = activeEx) {
   drawChart(trace, reps, ex.chart);
 }
 
+let resizeTimer = 0;
+window.addEventListener("resize", () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    if (lastChart && isActive("screen-result")) drawChart(...lastChart);
+    if (!$("home-progress").hidden && isActive("screen-home")) drawScoreChart($("home-chart"), homeItems.filter((i) => typeof i.avg_score === "number").slice(0, 30).reverse());
+  }, 150);
+});
+
 function drawChart(trace, reps, cfg = activeEx.chart) {
+  lastChart = [trace, reps, cfg];
   const c = $("res-chart");
   const w = (c.width = c.clientWidth * devicePixelRatio || 600);
   const h = (c.height = 160 * devicePixelRatio);
@@ -689,7 +808,7 @@ function buildWorkout(reps, sum, trace, view, ex = activeEx) {
     avg_score: sum.avgScore,
     top_issue: sum.ranked[0]?.key ?? null,
     reps: reps.map((r) => ({
-      index: r.index, score: r.score, view: r.view,
+      index: r.index, score: r.score, view: r.view, points: r.points, partialStart: r.partialStart || undefined,
       start: Math.round(r.start), end: Math.round(r.end),
       issues: r.issues.map(({ key, severity }) => ({ key, severity })),
       metrics: roundObj(r.metrics), depthParts: r.depthParts,
@@ -886,7 +1005,7 @@ function drawScoreChart(c, items) {
 
 // Tabs Raster / Fortschritt
 document.querySelectorAll(".ptabs button").forEach((b) => b.addEventListener("click", () => {
-  document.querySelectorAll(".ptabs button").forEach((x) => x.classList.toggle("on", x === b));
+  document.querySelectorAll(".ptabs button").forEach((x) => { x.classList.toggle("on", x === b); x.setAttribute("aria-selected", x === b); });
   const chart = b.dataset.tab === "chart";
   $("home-grid").hidden = chart;
   $("home-empty").hidden = chart || homeItems.length > 0;
@@ -910,6 +1029,7 @@ function openTraining(pre, locked = false) {
   const g = HOME_EXERCISES.find((x) => x.id === sel.exercise);
   $("train-title").textContent = locked && g ? g.label : "Training starten";
   openSheet("train-sheet");
+  warmUpPose($("opt-model").value); // Modell lädt, während man die Anleitung liest
 }
 $("btn-train").addEventListener("click", () => {
   // "+ Training": zuletzt genutzte bzw. angepinnte Übung vorauswählen, Auswahl bleibt möglich

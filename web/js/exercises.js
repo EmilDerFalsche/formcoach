@@ -205,7 +205,7 @@ export const EXERCISES = {
     stopHint: "Hand heben = Satz beenden",
     voice: { intro: "Stell dich hin und heb eine Hand über den Kopf, um zu starten.", ready: "Los geht's! Zum Beenden Hand heben.", afterStart: "Satz startet. Stell dich ruhig hin." },
     viewNote: (v, reps = []) => [
-      v === "side" ? "Seitliche Aufnahme: Knie-nach-innen und Asymmetrie wurden nicht geprüft." : v === "front" ? "Frontale Aufnahme: Oberkörper-Vorlage wurde nicht geprüft." : "",
+      v === "side" ? "Seitliche Aufnahme: Knie-nach-innen und Asymmetrie wurden nicht geprüft." : v === "front" ? "Frontale Aufnahme: Oberkörper-Vorlage und Fersen wurden nicht geprüft." : "",
       reps.some((r) => r.noFeet) ? "Die Füße waren nicht im Bild: Die Fersen wurden nicht geprüft, und die Tiefe ist etwas ungenauer." : "",
     ].filter(Boolean).join(" "),
     metricLines: (r, view) => {

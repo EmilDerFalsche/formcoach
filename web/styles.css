@@ -487,3 +487,14 @@ select { border-radius: var(--radius-sm); }
 .loading { background: rgba(20, 19, 17, .95); }
 .depth-target span { border-radius: 3px; }
 .res-head { position: static; }
+
+/* ---------- Fehler beim Start, Tastatur-Fokus, weniger Bewegung ---------- */
+.loading.error .spinner { display: none; }
+.loading.error p { color: var(--text, #fff); }
+.loading .btn { flex: none; justify-self: center; min-width: 200px; }
+:focus-visible { outline: 2px solid var(--blue, #3b82f6); outline-offset: 2px; }
+button:focus:not(:focus-visible) { outline: none; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+}
+.metrics .pts { color: var(--text, #fff); }

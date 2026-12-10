@@ -4,6 +4,7 @@
 // Schulter → Knie verwendet (Ergebnis fast gleich, siehe KNEE_ALONG).
 import { angle, dist, inFrame, effVis, EDGE } from "./features.js";
 import { HandRaise } from "./gesture.js";
+import { penalty, scoreFrom } from "./scoring.js";
 
 const median = (a) => { if (!a.length) return NaN; const s = [...a].sort((x, y) => x - y); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 
@@ -23,6 +24,8 @@ export const PUSHUP_T = {
   lockout: 158,                  // Ellbogen oben mindestens
   headDrop: 0.06,
   tooFastSec: 0.4,
+  // Idealwerte für die stufenlose Punktzahl (0 Abzug)
+  ideal: { minElbow: 85, sag: 0.02, pike: 0.03, topElbow: 168, lockoutMajor: 148, earDev: 0.03, headDropMajor: 0.1, descentSec: 0.8, descentMajor: 0.25 },
   maxRepSec: 8,
 };
 const PRIORITY = ["hip_sag", "shallow", "hip_pike", "no_lockout", "head_drop", "too_fast"];
@@ -188,7 +191,16 @@ export class PushupAnalyzer {
     if (m.earDev > T.headDrop) add("head_drop", "minor", m.earDev);
     if (m.descentSec < T.tooFastSec) add("too_fast", "minor", m.descentSec);
     issues.sort((a, b) => (a.severity === b.severity ? PRIORITY.indexOf(a.key) - PRIORITY.indexOf(b.key) : a.severity === "major" ? -1 : 1));
-    const score = Math.max(0, 100 - issues.reduce((s, i) => s + (i.severity === "major" ? 25 : 12), 0));
-    return { index: this.reps.length + 1, view: "side", noFeet: this.base.end === "knee", metrics: m, issues, score, start: rep.start, end: endT, keyT: fr[bottomIdx].t };
+    // Stufenlose Punktzahl (siehe scoring.js)
+    const I = T.ideal;
+    const { score, points } = scoreFrom([
+      { key: "shallow", minus: penalty(m.minElbow, { ideal: I.minElbow, minor: T.depth.minor, major: T.depth.major }) },
+      { key: "hip_sag", minus: penalty(m.hipDev, { ideal: I.sag, minor: T.sag.minor, major: T.sag.major }) },
+      { key: "hip_pike", minus: penalty(-m.hipDev, { ideal: I.pike, minor: T.pike.minor, major: T.pike.major }) },
+      { key: "no_lockout", minus: penalty(m.topElbow, { ideal: I.topElbow, minor: T.lockout, major: I.lockoutMajor }) },
+      { key: "head_drop", minus: penalty(m.earDev, { ideal: I.earDev, minor: T.headDrop, major: I.headDropMajor }) },
+      { key: "too_fast", minus: penalty(m.descentSec, { ideal: I.descentSec, minor: T.tooFastSec, major: I.descentMajor }) },
+    ]);
+    return { index: this.reps.length + 1, view: "side", noFeet: this.base.end === "knee", metrics: m, issues, score, points, start: rep.start, end: endT, keyT: fr[bottomIdx].t };
   }
 }
