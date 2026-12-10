@@ -11,12 +11,52 @@ const MODELS = {
 const OBJECT_MODEL = "https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite2/float16/1/efficientdet_lite2.tflite";
 
 let landmarker = null;
+let landmarkerVariant = null;
+let loading = null;        // laufender Ladevorgang (Vorladen und Start teilen sich denselben)
 let lastTs = 0;
 let visionFiles = null;
-const getVision = async () => (visionFiles ??= await FilesetResolver.forVisionTasks(WASM));
+const getVision = async () => {
+  if (visionFiles) return visionFiles;
+  try { return (visionFiles = await FilesetResolver.forVisionTasks(WASM)); }
+  catch (e) { throw modelError(e); }
+};
 
+/** Verständliche Fehlermeldung, wenn das Modell nicht geladen werden kann (meist: offline beim ersten Start). */
+function modelError(e) {
+  const err = new Error(navigator.onLine === false
+    ? "Das KI-Modell ist noch nicht auf dem Gerät. Bitte einmal mit Internet starten, danach geht es auch offline."
+    : "Das KI-Modell konnte nicht geladen werden. Bitte Internetverbindung prüfen und erneut versuchen.");
+  err.name = "ModelLoadError";
+  err.cause = e;
+  return err;
+}
+
+/**
+ * Lädt das Pose-Modell. Wird eine andere Variante gewählt als beim letzten Mal,
+ * wird das alte Modell freigegeben und das neue geladen (sonst bliebe die Einstellung wirkungslos).
+ */
 export async function initPose(variant = "full") {
-  if (landmarker) return landmarker;
+  if (!MODELS[variant]) variant = "full";
+  if (landmarker && landmarkerVariant === variant) return landmarker;
+  if (loading?.variant === variant) return loading.promise;
+  const promise = (async () => {
+    const lm = await createLandmarker(variant);
+    if (landmarker && landmarker !== lm) { try { landmarker.close(); } catch {} }
+    landmarker = lm;
+    landmarkerVariant = variant;
+    lastTs = 0;
+    return lm;
+  })();
+  loading = { variant, promise };
+  try { return await promise; } finally { if (loading?.promise === promise) loading = null; }
+}
+
+/** Startet das Laden im Hintergrund (z. B. sobald das Trainings-Fenster offen ist). Fehler werden beim echten Start gemeldet. */
+export function warmUpPose(variant = "full") {
+  initPose(variant).catch(() => {});
+}
+
+async function createLandmarker(variant) {
   const vision = await getVision();
   const opts = (delegate) => ({
     baseOptions: { modelAssetPath: MODELS[variant], delegate },
@@ -27,22 +67,32 @@ export async function initPose(variant = "full") {
     minTrackingConfidence: 0.5,
   });
   try {
-    landmarker = await PoseLandmarker.createFromOptions(vision, opts("GPU"));
+    return await PoseLandmarker.createFromOptions(vision, opts("GPU"));
   } catch (e) {
     console.warn("GPU nicht verfügbar, nutze CPU", e);
-    landmarker = await PoseLandmarker.createFromOptions(vision, opts("CPU"));
+    try { return await PoseLandmarker.createFromOptions(vision, opts("CPU")); }
+    catch (e2) { throw modelError(e2); }
   }
-  return landmarker;
 }
 
-/** Erkennt Pose in einem Video-Frame. Zeitstempel müssen strikt steigen. */
-export function detect(video) {
-  let ts = performance.now();
+/**
+ * Erkennt Pose in einem Video-Frame. Zeitstempel müssen strikt steigen.
+ * @param {number} [t] Zeit des Bildes in ms. Bei der Video-Analyse die Zeit im Video, damit die
+ *   Glättung des Modells mit der echten Bewegung rechnet und nicht mit der (langsameren) Rechenzeit.
+ */
+export function detect(video, t) {
+  let ts = Number.isFinite(t) ? clockBase + t : performance.now();
   if (ts <= lastTs) ts = lastTs + 1;
   lastTs = ts;
   const res = landmarker.detectForVideo(video, ts);
   return res.landmarks?.[0] ?? null;
 }
+
+// Das Modell verlangt über seine ganze Lebenszeit steigende Zeitstempel. Jeder Satz bekommt deshalb
+// eine eigene Zeitbasis, die hinter dem letzten Zeitstempel beginnt (ein Video startet wieder bei 0).
+let clockBase = 0;
+/** @param {number} t0 die erste Zeit, die dieser Satz an detect() übergibt */
+export function startPoseClock(t0 = 0) { clockBase = lastTs + 1000 - t0; }
 
 // ---------- Schläger & Ball (nur Video-Modus) ----------
 let objDetector = null;
