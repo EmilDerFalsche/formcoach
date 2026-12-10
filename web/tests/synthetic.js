@@ -203,6 +203,20 @@ function extraTests() {
     const found = [...new Set(a.reps.flatMap((r) => r.issues.map((i) => i.key)))];
     out.push({ name: `Video: nie ganz aufgerichtet, Anfang beim Hochkommen (${label})`, ok: a.reps.length === 5 && !found.includes("too_fast"), reps: a.reps.length, view: a.view, found: [...found, ...a.discardLog.map((x) => x.reason)] });
   }
+  // 6d) Test vom 10.12. (5. Video): nach dem Kalibrieren ein kleiner Schritt (knapp unter der Grenze fürs
+  //     Neukalibrieren), in der Hocke etwas Messrauschen an den Füßen -> trotzdem alle 5 zählen
+  for (const video of [true, false]) {
+    const a = new SquatAnalyzer({ video });
+    let t = 0, k = 0;
+    const shift = (lm, dx, noise) => lm.map((p, i) => ({ ...p, x: p.x + dx + (i >= 27 ? noise : 0) }));
+    const push = (s, dx) => { k++; a.update(shift(sidePose(s, {}), dx, 0.012 * Math.sin(k) * s), t, 1); t += dt; };
+    for (let i = 0; i < 30; i++) push(0, 0);
+    for (let i = 0; i < 10; i++) push(0, 0.072 * (i / 9));                 // Schritt: 0,36 Schienbeinlängen
+    for (let i = 0; i < 20; i++) push(0, 0.072);
+    for (let r = 0; r < 5; r++) { for (let i = 0; i <= 30; i++) push(i / 30, 0.072); for (let i = 30; i >= 0; i--) push(i / 30, 0.072); for (let i = 0; i < 10; i++) push(0, 0.072); }
+    a.finalize?.();
+    out.push({ name: `Kleiner Schritt nach dem Kalibrieren (${video ? "Video" : "live"})`, ok: a.reps.length === 5, reps: a.reps.length, view: a.view, found: a.discardLog.map((x) => x.reason) });
+  }
   // 7) Live (ohne Video-Modus) bleibt wie bisher: Bewegung vor der Kalibrierung zählt nicht
   {
     const a = new SquatAnalyzer();

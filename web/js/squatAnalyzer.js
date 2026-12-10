@@ -218,7 +218,7 @@ export class SquatAnalyzer {
 
     if (this.state === "down") {
       const rep = this.rep;
-      rep.frames.push({ ...this._frameMetrics(f, d, tMs), feetMove, swr: f.shoulderWidthRatio });
+      rep.frames.push({ ...this._frameMetrics(f, d, tMs), feetMove, foot: this._footPts(f), swr: f.shoulderWidthRatio });
       rep.maxD = Math.max(rep.maxD ?? -Infinity, d);
       // Tiefster Punkt nach dem Hochkommen (Kandidat für das Ende der Wiederholung)
       if (d < rep.maxD - 0.2 && (!rep.valley || d < rep.valley.d)) rep.valley = { d, t: tMs, i: rep.frames.length - 1 };
@@ -311,6 +311,23 @@ export class SquatAnalyzer {
     this.onRep(rep);
   }
 
+  /** Bezugspunkte der Füße in diesem Bild (Knöchel bzw. Knie, dazu Zehen falls sichtbar). */
+  _footPts(f) {
+    const a = this._anchor(f);
+    let tx = NaN, ty = NaN;
+    if (this.base.feet) { const t = this._toe(f); if ((t.visibility ?? 1) >= 0.3 && t.y <= 1) { tx = t.x; ty = t.y; } }
+    return { ax: a.x, ay: a.y, tx, ty };
+  }
+
+  /** Bewegung der Füße zwischen zwei Bildern in Schienbeinlängen (kleinerer Wert aus Knöchel und Zehen). */
+  _moveSince(p0, p) {
+    if (!p0 || !p) return 0;
+    const b = this.base, scale = b.feet ? 1 : THRESHOLDS.feetMoved / THRESHOLDS.kneeMoved;
+    let move = Math.hypot(p.ax - p0.ax, p.ay - p0.ay);
+    if (Number.isFinite(p.tx) && Number.isFinite(p0.tx)) move = Math.min(move, Math.hypot(p.tx - p0.tx, p.ty - p0.ty));
+    return (move / b.shin) * scale;
+  }
+
   _discard(reason, t) {
     this.discarded++;
     this.discardLog.push({ t: Math.round(t), reason });
@@ -340,7 +357,9 @@ export class SquatAnalyzer {
     if (fr[0].d > (rep.low ?? 0) + T.missedStart) return "Anfang der Bewegung nicht im Bild";
     if (Math.max(...fr.map((x) => x.d)) > T.maxPlausibleDepth) return "zu tief für eine Kniebeuge";
     if (Math.max(...fr.map((x) => x.trunk)) > T.maxPlausibleTrunk) return "Oberkörper unter Hüfthöhe";
-    if (Math.max(...fr.map((x) => x.feetMove)) > T.feetMoved) return "Füße bewegt";
+    // Füße während der Bewegung versetzt (gemessen ab Beginn der Wdh., nicht ab dem Kalibrieren:
+    // ein kleiner Schritt vorher darf nicht dazu führen, dass alle folgenden Wdh. verworfen werden)
+    if (Math.max(...fr.map((x) => this._moveSince(fr[0].foot, x.foot))) > T.feetMoved) return "Füße bewegt";
     if ((endT - rep.start) / 1000 > T.maxRepSec) return "zu lang";
     return null;
   }
@@ -423,6 +442,10 @@ export class SquatAnalyzer {
     b.hipY += a * (y.hipY - b.hipY);
     b.kneeY += a * (y.kneeY - b.kneeY);
     b.thigh += a * (Math.max(1e-3, y.kneeY - y.hipY) - b.thigh);
+    // Fußposition ebenfalls nachführen (kleiner Schritt nach dem Kalibrieren)
+    const p = this._footPts(f);
+    b.ankleX += a * (p.ax - b.ankleX); b.ankleY += a * (p.ay - b.ankleY);
+    if (Number.isFinite(p.tx) && Number.isFinite(b.toeX)) { b.toeX += a * (p.tx - b.toeX); b.toeY += a * (p.ty - b.toeY); }
   }
 
   _frameMetrics(f, d, t) {
