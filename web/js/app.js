@@ -160,6 +160,7 @@ async function prepare(my) {
     onFinish: () => setTimeout(finish, 0),
     requireStartGesture: gestures,
     stopGesture: gestures,
+    video: mode === "video", // Video: Bewegungen vor der Kalibrierung nachträglich werten
   });
   $("stage").classList.toggle("gestures", gestures);
   // Anzeigen an die Übung anpassen
@@ -513,6 +514,9 @@ async function startVideo(file) {
     startPoseClock(0);
     if (activeEx.tennis) await analyzeTennisVideo(total, slow, useObjects, preset);
     else await analyzeVideoLinear(total, preset);
+    if (my !== session || !running) return;
+    analyzer.finalize?.(); // Wiederholung, die das Videoende abschneidet
+    if (!activeEx.tennis) await backfillSnapshots(my); // Zeiten = Videozeit (bei Tennis-Zeitlupe nicht)
     if (my === session && running) finish();
   } catch (e) {
     if (my !== session) return; // abgebrochen, kein echter Fehler
@@ -572,13 +576,34 @@ function onEvent(type, info) {
   }
 }
 
-function onRep(rep) {
-  const ex = activeEx;
-  // Standbild im Schlüsselmoment (tiefster Punkt / Treffpunkt), fehlerhafte Gelenke rot markiert
+/** Standbild im Schlüsselmoment (tiefster Punkt / Treffpunkt), fehlerhafte Gelenke rot markiert. */
+function snapshotFor(rep, ex = activeEx) {
   try {
     const joints = rep.issues.flatMap((i) => ex.joints[i.key] ?? []);
-    rep.snapshot = ring.snapshotAt(rep.keyT ?? rep.end, joints, !rep.issues.length) ?? undefined;
-  } catch (e) { console.warn("Standbild fehlgeschlagen", e); }
+    return ring.snapshotAt(rep.keyT ?? rep.end, joints, !rep.issues.length) ?? undefined;
+  } catch (e) { console.warn("Standbild fehlgeschlagen", e); return undefined; }
+}
+
+/**
+ * Video: Wiederholungen, die erst nachträglich gewertet wurden (vor der Kalibrierung), haben kein
+ * Standbild im Puffer. Dafür an den Schlüsselmoment zurückspringen und das Bild dort aufnehmen.
+ */
+async function backfillSnapshots(my) {
+  const missing = analyzer.reps.filter((r) => !r.snapshot && Number.isFinite(r.keyT ?? r.end));
+  for (const [i, r] of missing.entries()) {
+    setVideoStatus(`Standbilder ${i + 1} von ${missing.length} …`);
+    const t = r.keyT ?? r.end;
+    await seekTo(t / 1000);
+    if (my !== session) return;
+    const lm = detect(video);
+    ring.push(t, video, lm, false);
+    r.snapshot = snapshotFor(r);
+  }
+}
+
+function onRep(rep) {
+  const ex = activeEx;
+  rep.snapshot = snapshotFor(rep, ex);
   $("hud-reps").textContent = rep.index;
   const fb = $("hud-feedback");
   if (rep.issues.length) {

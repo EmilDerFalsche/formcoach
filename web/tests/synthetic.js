@@ -157,6 +157,30 @@ function extraTests() {
     const ok = a.reps.length === 0 && last.status === "low_vis";
     out.push({ name: "Nur Oberkörper im Bild: Hinweis statt Zählen", ok, reps: a.reps.length, view: a.view, found: [last.status] });
   }
+  // 6) Video wie aus dem echten Test (10.12.): sofort losgelegt, kaum Pausen, Video endet beim Hochkommen.
+  //    Erwartet: alle 6 Wiederholungen, auch die vor der ersten ruhigen Pause und die abgeschnittene letzte.
+  for (const feetCut of [false, true]) {
+    const a = new SquatAnalyzer({ video: true });
+    let t = 0; const push = (s) => { const lm = sidePose(s, {}); a.update(feetCut ? cropFeet(lm) : lm, t, 1); t += dt; };
+    const rep = () => { for (let i = 0; i <= 24; i++) push(i / 24); for (let i = 24; i >= 0; i--) push(i / 24); };
+    for (let i = 0; i < 4; i++) push(0);                         // kurz stehen, dann sofort los
+    for (let r = 0; r < 4; r++) { rep(); for (let i = 0; i < 6; i++) push(0); } // 0,2 s zwischen den Wdh.
+    for (let i = 0; i < 18; i++) push(0);                        // kurze Pause (0,6 s)
+    rep(); for (let i = 0; i < 6; i++) push(0);
+    for (let i = 0; i <= 24; i++) push(i / 24); for (let i = 24; i >= 10; i--) push(i / 24); // Video endet beim Hochkommen
+    a.finalize?.();
+    const ok = a.reps.length === 6 && a.view === "side";
+    out.push({ name: `Video ohne Pause am Anfang, Ende abgeschnitten${feetCut ? " (ohne Füße)" : ""}`, ok, reps: a.reps.length, view: a.view, found: [...new Set(a.reps.flatMap((r) => r.issues.map((i) => i.key)))] });
+  }
+  // 7) Live (ohne Video-Modus) bleibt wie bisher: Bewegung vor der Kalibrierung zählt nicht
+  {
+    const a = new SquatAnalyzer();
+    let t = 0; const push = (s) => { a.update(sidePose(s, {}), t, 1); t += dt; };
+    for (let r = 0; r < 2; r++) { for (let i = 0; i <= 24; i++) push(i / 24); for (let i = 24; i >= 0; i--) push(i / 24); for (let i = 0; i < 6; i++) push(0); }
+    for (let i = 0; i < 30; i++) push(0);
+    for (let i = 0; i <= 24; i++) push(i / 24); for (let i = 24; i >= 0; i--) push(i / 24); for (let i = 0; i < 6; i++) push(0);
+    out.push({ name: "Live: nur nach der Kalibrierung zählen", ok: a.reps.length === 1, reps: a.reps.length, view: a.view, found: [] });
+  }
   return out;
 }
 

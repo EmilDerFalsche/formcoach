@@ -35,6 +35,10 @@ export const THRESHOLDS = {
   // Start/Stopp-Geste und Plausibilität
   gestureHoldMs: 800,     // Hand so lange über dem Kopf halten
   calibFrames: 25,        // ~1 s ruhig stehen
+  videoCalibMs: 400,      // Video: so lange ruhig stehen reicht (zwischen zwei Wdh. steht man oft nur kurz)
+  videoCalibMinFrames: 8,
+  backlogMax: 4000,       // Video: so viele Bilder vor der Kalibrierung merken (~2 min bei 30 Bildern/s)
+  cutRepRise: 0.6,        // Video endet beim Hochkommen: zählt, wenn die Hüfte schon wieder so weit oben ist (Anteil der Tiefe)
   calibStillness: 0.15,   // erlaubte Fuß-/Hüftbewegung während Kalibrierung (rel. Schienbein)
   feetMoved: 0.4,         // Füße weiter bewegt (rel. Schienbein) -> Wdh. ungültig / neu kalibrieren
   kneeMoved: 0.9,         // ohne Füße im Bild: Knie weiter bewegt (rel. Oberschenkel) -> wie feetMoved
@@ -53,8 +57,10 @@ export class SquatAnalyzer {
    * @param {Function} o.onRep               Callback pro gültiger Wiederholung
    * @param {Function} o.onFinish            Callback, wenn per Geste beendet
    * @param {Function} o.onEvent             Callback für Ereignisse (start, calibrated, recalibrate, discarded)
+   * @param {boolean} o.video                Aufgenommenes Video: Bilder vor der Kalibrierung werden nachträglich ausgewertet
    */
-  constructor({ classifier = null, onRep = () => {}, onFinish = () => {}, onEvent = () => {}, requireStartGesture = false, stopGesture = false } = {}) {
+  constructor({ classifier = null, onRep = () => {}, onFinish = () => {}, onEvent = () => {}, requireStartGesture = false, stopGesture = false, video = false } = {}) {
+    this.video = video;
     this.classifier = classifier;
     this.onRep = onRep;
     this.onFinish = onFinish;
@@ -77,6 +83,8 @@ export class SquatAnalyzer {
     this.gestureCooldownUntil = 0;
     this.swrWindow = [];
     this.feetMovedFrames = 0;
+    this.backlog = [];      // Video: Bilder vor der Kalibrierung
+    this.replaying = false;
   }
 
   get view() {
@@ -103,22 +111,73 @@ export class SquatAnalyzer {
       return { ...this._status("waiting", gesture > 0 ? `Hand oben halten … ${Math.round(gesture * 100)} %` : "Hand über den Kopf heben zum Starten", f), gesture };
     }
 
-    // Während einer Wiederholung nicht gleich Frames verwerfen: gerade der tiefste
-    // Punkt hat oft geringere Sichtbarkeit und darf für die Tiefenmessung nicht fehlen.
-    const minVis = this.state === "down" ? THRESHOLDS.minVisibilityInRep : THRESHOLDS.minVisibility;
-    if (f.coreVis < minVis || (this.state !== "down" && f.coreMin < THRESHOLDS.minJointVisibility)) {
-      return this._status("low_vis", "Schultern, Hüfte und Knie müssen im Bild sein", f);
+    // Video: man legt oft sofort los, ohne erst ruhig zu stehen. Diese Bilder merken und nach der
+    // Kalibrierung auswerten, sonst gehen die ersten Wiederholungen verloren. Auch schlechter sichtbare
+    // Bilder merken (tiefster Punkt) – ob sie zählen, entscheidet beim Nachlauf dieselbe Regel wie sonst.
+    if (this.state === "calibrating" && this.video && f.coreVis >= THRESHOLDS.minVisibilityInRep
+      && this.backlog.length < THRESHOLDS.backlogMax) this.backlog.push({ f, t: tMs });
+
+    if (!this._visible(f)) return this._status("low_vis", "Schultern, Hüfte und Knie müssen im Bild sein", f);
+
+    if (this.state === "calibrating") {
+      const res = this._calibrate(f, tMs);
+      if (this.state === "standing" && this.backlog.length) this._replayBacklog();
+      return res;
     }
+    return this._track(f, tMs, gesture);
+  }
 
-    if (this.state === "calibrating") return this._calibrate(f);
+  /**
+   * Genug vom Körper sichtbar? Während einer Wiederholung toleranter: gerade der tiefste
+   * Punkt hat oft geringere Sichtbarkeit und darf für die Tiefenmessung nicht fehlen.
+   */
+  _visible(f) {
+    const minVis = this.state === "down" ? THRESHOLDS.minVisibilityInRep : THRESHOLDS.minVisibility;
+    return !(f.coreVis < minVis || (this.state !== "down" && f.coreMin < THRESHOLDS.minJointVisibility));
+  }
 
+  /** Gemerkte Bilder (Video) mit der neuen Kalibrierung auswerten. */
+  _replayBacklog() {
+    const items = this.backlog;
+    this.backlog = [];
+    this.replaying = true;
+    try { for (const { f, t } of items) if (this._visible(f)) this._track(f, t, 0); }
+    finally { this.replaying = false; }
+    // Nachlauf endet im ruhigen Stand (dort wurde kalibriert)
+    if (this.state === "down") { this.state = "standing"; this.rep = null; }
+  }
+
+  /**
+   * Video zu Ende: eine Wiederholung, die beim Hochkommen abgeschnitten wurde, trotzdem werten.
+   * (Live wird nur im Stand beendet, dort ist nichts offen.)
+   */
+  finalize() {
+    if (this.state !== "down" || !this.rep) return;
+    const done = this.rep, fr = done.frames;
+    this.rep = null;
+    this.state = "standing";
+    if (fr.length < 5) return;
+    const maxD = Math.max(...fr.map((x) => x.d));
+    const last = fr[fr.length - 1];
+    if (maxD < THRESHOLDS.minRepDepth || last.d > maxD * THRESHOLDS.cutRepRise) return;
+    const endT = last.t;
+    const reason = this._implausible(done, endT);
+    if (reason) { this.discarded++; this.onEvent("discarded", reason); return; }
+    const rep = this._evaluate(done, endT);
+    rep.cutOff = true;
+    this.reps.push(rep);
+    this.onRep(rep);
+  }
+
+  /** Stand/Hocke verfolgen und Wiederholungen erkennen (nach der Kalibrierung). */
+  _track(f, tMs, gesture) {
     const b = this.base;
     const y = this._ys(f);
     const d = (y.hipY - b.hipY) / b.thigh; // 0 = stehend, ~1 = Hüfte auf Kniehöhe
     const feetMove = this._feetMove(f);
     if (this.trace.length === 0 || tMs - this.trace[this.trace.length - 1].t > 50) this.trace.push({ t: tMs, d });
 
-    if (this.state === "standing") {
+    if (this.state === "standing" && !this.replaying) {
       // Stopp per Handzeichen
       if (this.stopGesture && gesture >= 1) {
         this.state = "finished";
@@ -136,6 +195,8 @@ export class SquatAnalyzer {
         this._recalibrate(viewChanged ? "Perspektive geändert" : "Position geändert");
         return this._status("calibrating", `${viewChanged ? "Perspektive" : "Position"} geändert – kurz ruhig stehen …`, f);
       }
+    }
+    if (this.state === "standing") {
       if (d > THRESHOLDS.startDepth) {
         this.state = "down";
         this.rep = { start: tMs, frames: [] };
@@ -223,6 +284,7 @@ export class SquatAnalyzer {
     this.rep = null;
     this.swrWindow = [];
     this.feetMovedFrames = 0;
+    this.backlog = [];
     this.onEvent("recalibrate", reason);
   }
 
@@ -236,7 +298,7 @@ export class SquatAnalyzer {
     return null;
   }
 
-  _calibrate(f) {
+  _calibrate(f, tMs = 0) {
     // Beine gestreckt? Ohne Füße im Bild ist der Kniewinkel nicht messbar, dann zählt der senkrechte Oberschenkel.
     const legsStraight = f.feetBoth ? f.kneeAngle > 150 : f.feetBest ? f.S.knee_angle > 150 : f.thighFromVertical < 20;
     const upright = f.trunkFromVertical < 25 && legsStraight;
@@ -255,9 +317,12 @@ export class SquatAnalyzer {
       const swrMove = Math.abs(f.shoulderWidthRatio - first.shoulderWidthRatio);
       if (ankleMove > THRESHOLDS.calibStillness || swrMove > 0.15 || f.feetBest !== first.feetBest) this.calib = [];
     }
+    f._t = tMs;
     this.calib.push(f);
     const N = THRESHOLDS.calibFrames;
-    if (this.calib.length < N) {
+    const quickVideo = this.video && this.calib.length >= THRESHOLDS.videoCalibMinFrames
+      && tMs - this.calib[0]._t >= THRESHOLDS.videoCalibMs;
+    if (this.calib.length < N && !quickVideo) {
       return this._status("calibrating", `Ruhig stehen … ${Math.round((this.calib.length / N) * 100)} %`, f);
     }
     const c = this.calib;
