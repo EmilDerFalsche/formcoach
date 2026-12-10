@@ -1,5 +1,6 @@
 // Wiederholungserkennung + regelbasierte Technikbewertung für Kniebeugen.
 import { computeFrame, datasetFeatures, dist } from "./features.js";
+import { penalty, scoreFrom, MINOR_PTS } from "./scoring.js";
 
 const median = (arr) => {
   if (!arr.length) return NaN;
@@ -32,6 +33,8 @@ export const THRESHOLDS = {
   asymTilt: { minor: 0.18, major: 0.28 },           // Beckenschiefstand (Höhendifferenz / Hüftbreite)
   asymShift: 0.25,                                  // seitliche Verschiebung relativ zur Fußbreite
   tooFastSec: 0.5,
+  // Idealwerte für die stufenlose Punktzahl (0 Abzug). Bis zur Fehlergrenze steigt der Abzug auf 12, bis "schwer" auf 25.
+  ideal: { depth: 0.15, trunk: 35, hipsFirst: 4, hipsFirstMajor: 20, kneeRatio: 0.97, hipTilt: 0.08, heelLift: 0.02, descentSec: 1.0, descentMajor: 0.3 },
   // Start/Stopp-Geste und Plausibilität
   gestureHoldMs: 800,     // Hand so lange über dem Kopf halten
   calibFrames: 25,        // ~1 s ruhig stehen
@@ -545,7 +548,22 @@ export class SquatAnalyzer {
     if (m.descentSec < T.tooFastSec) add("too_fast", "minor", m.descentSec);
 
     issues.sort((a, b) => (a.severity === b.severity ? PRIORITY.indexOf(a.key) - PRIORITY.indexOf(b.key) : a.severity === "major" ? -1 : 1));
-    const score = Math.max(0, 100 - issues.reduce((s, i) => s + (i.severity === "major" ? 25 : 12), 0));
+    // Stufenlose Punktzahl: dieselben Merkmale und Ansichten wie bei den Fehlern, aber mit Abzug schon vor der Grenze
+    const I = T.ideal, parts = [];
+    const part = (key, v, s) => parts.push({ key, minus: penalty(v, s) });
+    part("shallow", m.depth, { ideal: I.depth, minor: T.shallow.minor, major: T.shallow.major });
+    if (sideLike) {
+      part("forward_lean", m.trunk, { ideal: I.trunk, minor: T.forwardLean.minor, major: T.forwardLean.major });
+      part("hips_first", m.hipsFirst, { ideal: I.hipsFirst, minor: T.hipsFirst, major: I.hipsFirstMajor });
+      part("heels_up", m.heelLift, { ideal: I.heelLift, minor: T.heelsUp.minor, major: T.heelsUp.major });
+    }
+    if (frontLike && !Number.isNaN(m.kneeRatio)) part("knees_in", m.kneeRatio, { ideal: I.kneeRatio, minor: T.kneesIn.minor, major: T.kneesIn.major });
+    if (frontLike && hipsVisibleApart) {
+      const p = penalty(m.hipTilt, { ideal: I.hipTilt, minor: T.asymTilt.minor, major: T.asymTilt.major });
+      parts.push({ key: "asymmetric", minus: Math.abs(m.hipShift) > T.asymShift ? Math.max(p, MINOR_PTS) : p });
+    }
+    part("too_fast", m.descentSec, { ideal: I.descentSec, minor: T.tooFastSec, major: I.descentMajor });
+    const { score, points } = scoreFrom(parts);
 
     const ml = this.classifier ? this.classifier.predictMany(bottom.map((x) => x.feats)) : null;
 
@@ -556,6 +574,6 @@ export class SquatAnalyzer {
       feetMove: x.feetMove == null ? null : r3(x.feetMove), swr: x.swr == null ? null : r3(x.swr),
     }));
     const depthParts = { kneeVsHip: r3(kneeVsHip), hipDrop: r3(hipDrop), byKnee: knees.length ? r3(byKnee) : null };
-    return { index: this.reps.length + 1, view, noFeet: !this.base.feet, metrics: m, depthParts, issues, score, ml, start: rep.start, end: endT, keyT: fr[bottomIdx].t, frames };
+    return { index: this.reps.length + 1, view, noFeet: !this.base.feet, metrics: m, depthParts, issues, score, points, ml, start: rep.start, end: endT, keyT: fr[bottomIdx].t, frames };
   }
 }

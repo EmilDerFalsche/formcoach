@@ -659,7 +659,7 @@ function finish() {
     const withSnap = reps.filter((r) => r.snapshot);
     if (withSnap.length) {
       const worst = [...withSnap].sort((a, b) => a.score - b.score)[0];
-      const cover = worst.score < 100 ? worst.snapshot : withSnap[Math.floor(withSnap.length / 2)].snapshot;
+      const cover = worst.issues.length ? worst.snapshot : withSnap[Math.floor(withSnap.length / 2)].snapshot;
       saveSnaps(row.client_id, { cover, reps: Object.fromEntries(withSnap.map((r) => [r.index, r.snapshot])) });
     }
     saveWorkout(row);
@@ -671,6 +671,12 @@ function finish() {
   show("screen-result");
 }
 
+/** Neutrale Namen für die Punktabzüge (auch kleine Abzüge unterhalb einer Fehlermeldung). */
+const POINT_LABEL = {
+  shallow: "Tiefe", forward_lean: "Oberkörper", hips_first: "Hüfte beim Hochkommen", heels_up: "Fersen",
+  knees_in: "Kniestellung", asymmetric: "Symmetrie", too_fast: "Tempo",
+  hip_sag: "Hüfte (durchhängen)", hip_pike: "Hüfte (zu hoch)", no_lockout: "Arme oben", head_drop: "Kopf",
+};
 const scoreClass = (s) => (s >= 85 ? "good" : s >= 60 ? "mid" : "bad");
 
 function renderResult(reps, sum, trace, view, ex = activeEx) {
@@ -733,9 +739,12 @@ function renderResult(reps, sum, trace, view, ex = activeEx) {
     const issueText = r.issues.length ? r.issues.map((i) => `${ex.issues[i.key]?.title ?? i.key}${i.severity === "major" ? " (deutlich)" : ""}`).join(", ") : "Keine Fehler";
     const ml = r.ml ? `<li>KI-Einschätzung: <b>${ML_LABEL_TEXT[r.ml.label]}</b> (${Math.round(r.ml.confidence * 100)} %)</li>` : "";
     const lines = ex.metricLines(r, view).filter(Boolean).map((l) => `<li>${l}</li>`).join("");
+    // Wofür wie viele Punkte abgezogen wurden (stufenlose Punktzahl)
+    const pts = Array.isArray(r.points) && r.points.length
+      ? `<li class="pts">Punktabzug: ${r.points.map((p) => `${POINT_LABEL[p.key] ?? ex.issues[p.key]?.title ?? p.key} −${p.minus}`).join(", ")}</li>` : "";
     el.innerHTML = `<summary>${r.snapshot ? `<img class="rep-thumb" src="${r.snapshot}" alt="" />` : ""}<span class="rep-score ${cls}">${r.score}</span><span>${label} ${r.index}</span><small>${issueText}</small></summary>
       ${r.snapshot ? `<img class="rep-snap" src="${r.snapshot}" alt="Standbild ${label} ${r.index}" />` : ""}
-      <ul class="metrics">${lines}${ml}</ul>`;
+      <ul class="metrics">${pts}${lines}${ml}</ul>`;
     list.appendChild(el);
   });
   $("lg-line-label").textContent = ex.chart.line;
@@ -799,7 +808,7 @@ function buildWorkout(reps, sum, trace, view, ex = activeEx) {
     avg_score: sum.avgScore,
     top_issue: sum.ranked[0]?.key ?? null,
     reps: reps.map((r) => ({
-      index: r.index, score: r.score, view: r.view,
+      index: r.index, score: r.score, view: r.view, points: r.points,
       start: Math.round(r.start), end: Math.round(r.end),
       issues: r.issues.map(({ key, severity }) => ({ key, severity })),
       metrics: roundObj(r.metrics), depthParts: r.depthParts,
