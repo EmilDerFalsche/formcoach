@@ -10,7 +10,8 @@ const blank = () => Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, visibili
 function sidePose(s, err) {
   const lm = blank();
   const thigh = 0.2, shin = 0.2, torso = 0.25;
-  const ankle = { x: 0.5, y: 0.85 };
+  // Auf die Zehenspitzen: Ferse und Knöchel heben sich deutlich, die Zehen bleiben am Boden
+  const ankle = { x: 0.5, y: 0.85 - (err.tiptoe ? 0.1 * s : 0) };
   // Schienbeinwinkel und Oberkörperwinkel wachsen mit der Tiefe
   const shinA = (35 * s * Math.PI) / 180;
   const knee = { x: ankle.x + shin * Math.sin(shinA), y: ankle.y - shin * Math.cos(shinA) };
@@ -22,7 +23,7 @@ function sidePose(s, err) {
   const trunkDeg = (err.lean ? 62 : 35) * s + (err.hipsFirst && s > 0.5 && err._ascent ? 20 : 0);
   const tA = (trunkDeg * Math.PI) / 180;
   const sh = { x: hip.x + torso * Math.sin(tA), y: hip.y - torso * Math.cos(tA) };
-  const heelLift = err.heels ? 0.03 * s : 0;
+  const heelLift = err.heels ? 0.03 * s : err.tiptoe ? 0.1 * s : 0;
   const heel = { x: ankle.x - 0.04, y: 0.87 - heelLift }, foot = { x: ankle.x + 0.08, y: 0.87 };
   // Realistische MediaPipe-Fehler: Hüft-Landmarke in tiefer Hocke zu hoch
   const hipShown = err.hipHigh ? { x: hip.x, y: hip.y - 0.35 * thigh * s * s } : hip;
@@ -204,6 +205,8 @@ export function runTests() {
     { name: "Seite – Vorlage", fn: sidePose, err: { lean: true }, expect: ["forward_lean"], view: "side" },
     { name: "Seite – Fersen", fn: sidePose, err: { heels: true }, expect: ["heels_up"], view: "side" },
     { name: "Seite – Hüfte zuerst", fn: sidePose, err: { hipsFirst: true }, expect: ["hips_first"], view: "side" },
+    // Test vom 10.12. (3. Video): Fersen deutlich hoch, Knöchel wandert mit – trotzdem zählen
+    { name: "Seite – tief auf Zehenspitzen (Knöchel wandert)", fn: sidePose, err: { tiptoe: true, deep: true }, expect: ["heels_up"], view: "side" },
     { name: "Front – sauber", fn: frontPose, err: {}, expect: [], view: "front" },
     { name: "Front – sehr tief (Perspektive)", fn: frontPose, err: { deep: true }, expect: [], view: "front" },
     { name: "Front – zu flach", fn: frontPose, err: { shallow: true }, expect: ["shallow"], view: "front" },

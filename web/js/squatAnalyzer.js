@@ -77,6 +77,7 @@ export class SquatAnalyzer {
     this.rep = null;
     this.reps = [];
     this.discarded = 0;
+    this.discardLog = []; // {t, reason} – für den Export (Fehlersuche)
     this.trace = []; // {t, d} für das Diagramm
     this.lastStatus = "";
     this.gestureSince = null;
@@ -164,7 +165,7 @@ export class SquatAnalyzer {
     if (last.d > maxD * THRESHOLDS.cutRepRise) { this.unfinishedRep = true; return; }
     const endT = last.t;
     const reason = this._implausible(done, endT);
-    if (reason) { this.discarded++; this.onEvent("discarded", reason); return; }
+    if (reason) { this._discard(reason, endT); return; }
     const rep = this._evaluate(done, endT);
     rep.cutOff = true;
     this.reps.push(rep);
@@ -217,8 +218,7 @@ export class SquatAnalyzer {
         if (maxD >= THRESHOLDS.minRepDepth && done.frames.length >= 5) {
           const reason = this._implausible(done, tMs);
           if (reason) {
-            this.discarded++;
-            this.onEvent("discarded", reason);
+            this._discard(reason, tMs);
           } else {
             const rep = this._evaluate(done, tMs);
             this.reps.push(rep);
@@ -268,10 +268,33 @@ export class SquatAnalyzer {
   /** Fester Bezugspunkt: die Füße. Sind sie nicht im Bild, die Knie (bewegen sich etwas, daher größere Toleranz). */
   _anchor(f) { return this.base.feet ? this._ankle(f) : this._knee(f); }
 
+  /** Zehenspitze(n): bleiben am Boden, auch wenn die Fersen abheben. */
+  _toe(f) {
+    const b = this.base;
+    if (b?.view === "side" || b?.feetBoth === false) return b.side === "L" ? f.lf : f.rf;
+    return { x: (f.lf.x + f.rf.x) / 2, y: (f.lf.y + f.rf.y) / 2, visibility: Math.min(f.lf.visibility, f.rf.visibility) };
+  }
+
+  /**
+   * Wie weit haben sich die Füße seit dem Kalibrieren bewegt (in Schienbeinlängen)?
+   * Hebt man die Fersen, wandert der Knöchel mit nach oben – die Zehen aber nicht. Darum zählt der
+   * kleinere Wert aus Knöchel und Zehen: Nur wenn beide wandern, ist man wirklich umhergegangen.
+   */
   _feetMove(f) {
     const a = this._anchor(f), b = this.base;
     const scale = b.feet ? 1 : THRESHOLDS.feetMoved / THRESHOLDS.kneeMoved;
-    return (Math.hypot(a.x - b.ankleX, a.y - b.ankleY) / b.shin) * scale;
+    let move = Math.hypot(a.x - b.ankleX, a.y - b.ankleY);
+    if (b.feet && Number.isFinite(b.toeX)) {
+      const t = this._toe(f);
+      if ((t.visibility ?? 1) >= 0.3 && t.y <= 1) move = Math.min(move, Math.hypot(t.x - b.toeX, t.y - b.toeY));
+    }
+    return (move / b.shin) * scale;
+  }
+
+  _discard(reason, t) {
+    this.discarded++;
+    this.discardLog.push({ t: Math.round(t), reason });
+    this.onEvent("discarded", reason);
   }
 
   /** Kamera wurde gewechselt: laufende Wdh. verwerfen und neu kalibrieren (Satz läuft weiter). */
@@ -339,6 +362,7 @@ export class SquatAnalyzer {
     this.base = { view, side, feet, feetBoth };
     const ys = c.map((x) => this._ys(x));
     const ank = c.map((x) => this._anchor(x));
+    const toes = feet ? c.map((x) => this._toe(x)) : [];
     Object.assign(this.base, {
       hipY: median(ys.map((v) => v.hipY)),
       kneeY: median(ys.map((v) => v.kneeY)),
@@ -346,6 +370,7 @@ export class SquatAnalyzer {
       // ohne Füße: Oberschenkellänge als Maßstab
       shin: Math.max(1e-3, feet ? m((x) => dist(x.S.knee, x.S.ankle)) : m((x) => dist(x.S.hip, x.S.knee))),
       ankleX: median(ank.map((a) => a.x)), ankleY: median(ank.map((a) => a.y)),
+      toeX: feet ? median(toes.map((a) => a.x)) : NaN, toeY: feet ? median(toes.map((a) => a.y)) : NaN,
       kneeRatio: feetBoth ? m((x) => x.kneeDist / Math.max(1e-3, x.ankleDist)) : 1,
       kneeDist: m((x) => x.kneeDist),
       ankleDist: feetBoth ? m((x) => x.ankleDist) : 0,
