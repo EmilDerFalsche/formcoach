@@ -38,7 +38,9 @@ export const THRESHOLDS = {
   videoCalibMs: 400,      // Video: so lange ruhig stehen reicht (zwischen zwei Wdh. steht man oft nur kurz)
   videoCalibMinFrames: 8,
   backlogMax: 4000,       // Video: so viele Bilder vor der Kalibrierung merken (~2 min bei 30 Bildern/s)
-  cutRepRise: 0.6,        // Video endet beim Hochkommen: zählt, wenn die Hüfte schon wieder so weit oben ist (Anteil der Tiefe)
+  cutRepRise: 0.6,
+  missedStart: 0.7,
+  valleyRise: 0.15,       // nach einem Tiefpunkt so weit wieder abgesunken -> neue Wdh. beginnt (ohne ganz aufzustehen)       // erstes Bild einer Wdh. schon so tief (über dem Stand): Absenken nicht gesehen -> nicht werten        // Video endet beim Hochkommen: zählt, wenn die Hüfte schon wieder so weit oben ist (Anteil der Tiefe)
   calibStillness: 0.15,   // erlaubte Fuß-/Hüftbewegung während Kalibrierung (rel. Schienbein)
   feetMoved: 0.4,         // Füße weiter bewegt (rel. Schienbein) -> Wdh. ungültig / neu kalibrieren
   kneeMoved: 0.9,         // ohne Füße im Bild: Knie weiter bewegt (rel. Oberschenkel) -> wie feetMoved
@@ -86,6 +88,7 @@ export class SquatAnalyzer {
     this.feetMovedFrames = 0;
     this.backlog = [];      // Video: Bilder vor der Kalibrierung
     this.replaying = false;
+    this.standLow = 0;      // tiefster Wert von d im Stand seit der letzten Wdh. ("oben" muss nicht ganz gestreckt sein)
   }
 
   get view() {
@@ -146,6 +149,7 @@ export class SquatAnalyzer {
     finally { this.replaying = false; }
     // Nachlauf endet im ruhigen Stand (dort wurde kalibriert)
     if (this.state === "down") { this.state = "standing"; this.rep = null; }
+    this.standLow = 0;
   }
 
   /**
@@ -160,7 +164,7 @@ export class SquatAnalyzer {
     if (fr.length < 5) return;
     const maxD = Math.max(...fr.map((x) => x.d));
     const last = fr[fr.length - 1];
-    if (maxD < THRESHOLDS.minRepDepth) return;
+    if (maxD - done.low < THRESHOLDS.minRepDepth) return;
     // Video endet in der Hocke (nicht wieder hochgekommen): nicht zählen, aber in der Auswertung erwähnen
     if (last.d > maxD * THRESHOLDS.cutRepRise) { this.unfinishedRep = true; return; }
     const endT = last.t;
@@ -200,31 +204,36 @@ export class SquatAnalyzer {
       }
     }
     if (this.state === "standing") {
-      if (d > THRESHOLDS.startDepth) {
+      // "Oben" ist der tiefste Wert seit der letzten Wiederholung, nicht unbedingt der Stand beim Kalibrieren:
+      // Bei schnellen Sätzen richtet man sich zwischen den Wiederholungen oft nicht ganz auf.
+      this.standLow = Math.min(this.standLow, d);
+      const low = Math.max(0, this.standLow);
+      if (d > low + THRESHOLDS.startDepth) {
         this.state = "down";
-        this.rep = { start: tMs, frames: [] };
+        this.rep = { start: tMs, frames: [], low };
       } else if (d < 0.08) {
         this._updateBaseline(f); // Baseline langsam nachführen
       }
     }
 
     if (this.state === "down") {
-      this.rep.frames.push({ ...this._frameMetrics(f, d, tMs), feetMove, swr: f.shoulderWidthRatio });
-      if (d < THRESHOLDS.endDepth) {
-        const done = this.rep;
+      const rep = this.rep;
+      rep.frames.push({ ...this._frameMetrics(f, d, tMs), feetMove, swr: f.shoulderWidthRatio });
+      rep.maxD = Math.max(rep.maxD ?? -Infinity, d);
+      // Tiefster Punkt nach dem Hochkommen (Kandidat für das Ende der Wiederholung)
+      if (d < rep.maxD - 0.2 && (!rep.valley || d < rep.valley.d)) rep.valley = { d, t: tMs, i: rep.frames.length - 1 };
+      const v = rep.valley;
+      if (d < rep.low + THRESHOLDS.endDepth) {
         this.rep = null;
         this.state = "standing";
-        const maxD = Math.max(...done.frames.map((x) => x.d));
-        if (maxD >= THRESHOLDS.minRepDepth && done.frames.length >= 5) {
-          const reason = this._implausible(done, tMs);
-          if (reason) {
-            this._discard(reason, tMs);
-          } else {
-            const rep = this._evaluate(done, tMs);
-            this.reps.push(rep);
-            this.onRep(rep);
-          }
-        }
+        this.standLow = d;
+        this._finishRep(rep, tMs);
+      } else if (v && v.d < rep.low + 0.5 * (rep.maxD - rep.low) && d > v.d + THRESHOLDS.valleyRise
+        && rep.maxD - v.d >= THRESHOLDS.minRepDepth) {
+        // Nicht ganz aufgerichtet und schon wieder auf dem Weg nach unten: am Tiefpunkt dazwischen trennen
+        const done = { ...rep, frames: rep.frames.slice(0, v.i + 1) };
+        this.rep = { start: v.t, frames: rep.frames.slice(v.i), low: Math.max(0, v.d), maxD: Math.max(...rep.frames.slice(v.i).map((x) => x.d)) };
+        this._finishRep(done, v.t);
       }
     }
     let msg = this.state === "down" ? "Runter … und hoch" : "Bereit – los geht's";
@@ -291,6 +300,17 @@ export class SquatAnalyzer {
     return (move / b.shin) * scale;
   }
 
+  /** Abgeschlossene Bewegung prüfen und als Wiederholung werten (oder verwerfen). */
+  _finishRep(done, endT) {
+    const maxD = Math.max(...done.frames.map((x) => x.d));
+    if (maxD - done.low < THRESHOLDS.minRepDepth || done.frames.length < 5) return;
+    const reason = this._implausible(done, endT);
+    if (reason) { this._discard(reason, endT); return; }
+    const rep = this._evaluate(done, endT);
+    this.reps.push(rep);
+    this.onRep(rep);
+  }
+
   _discard(reason, t) {
     this.discarded++;
     this.discardLog.push({ t: Math.round(t), reason });
@@ -316,6 +336,8 @@ export class SquatAnalyzer {
   /** Bewegungen, die keine Kniebeuge sein können (hinstellen, bücken, zum Handy laufen). */
   _implausible(rep, endT) {
     const T = THRESHOLDS, fr = rep.frames;
+    // Video beginnt mitten in der Bewegung: das Absenken ist nicht zu sehen (sonst "zu schnell" mit 0 s)
+    if (fr[0].d > (rep.low ?? 0) + T.missedStart) return "Anfang der Bewegung nicht im Bild";
     if (Math.max(...fr.map((x) => x.d)) > T.maxPlausibleDepth) return "zu tief für eine Kniebeuge";
     if (Math.max(...fr.map((x) => x.trunk)) > T.maxPlausibleTrunk) return "Oberkörper unter Hüfthöhe";
     if (Math.max(...fr.map((x) => x.feetMove)) > T.feetMoved) return "Füße bewegt";
@@ -381,6 +403,7 @@ export class SquatAnalyzer {
     });
     this.calib = [];
     this.swrWindow = [];
+    this.standLow = 0;
     this.state = "standing";
     this.onEvent("calibrated", view);
     return this._status("standing", feet ? "Kalibriert – los geht's!" : "Kalibriert. Füße nicht im Bild: Fersen werden nicht geprüft.", f);

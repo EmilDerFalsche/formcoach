@@ -184,6 +184,25 @@ function extraTests() {
     a.finalize();
     out.push({ name: "Video endet in der Hocke: nicht zählen, Hinweis", ok: a.reps.length === 2 && a.unfinishedRep === true, reps: a.reps.length, view: a.view, found: [`unfertig=${a.unfinishedRep}`] });
   }
+  // 6c) Test vom 10.12. (4. Video, von vorn): Video beginnt beim Hochkommen, zwischen den Wdh. nie ganz
+  //     aufgerichtet, ruhiger Stand erst am Ende. Erwartet: 5 Wdh., Anfangsbewegung nicht gewertet, kein "zu schnell".
+  for (const [poseFn, label] of [[frontPose, "von vorn"], [sidePose, "seitlich"]]) {
+    const a = new SquatAnalyzer({ video: true });
+    let t = 0; const push = (s) => { a.update(poseFn(s, {}), t, 1); t += dt; };
+    const low = 0.17;
+    for (let i = 0; i <= 12; i++) push(1 - (1 - low) * (i / 12));        // Video beginnt beim Hochkommen
+    for (let r = 0; r < 5; r++) {
+      for (let i = 0; i < 5; i++) push(low);                              // kurz, nicht ganz aufgerichtet
+      for (let i = 0; i <= 24; i++) push(low + (1 - low) * (i / 24));
+      for (let i = 24; i >= 0; i--) push(low + (1 - low) * (i / 24));
+    }
+    for (let i = 0; i <= 6; i++) push(low * (1 - i / 6));
+    for (let i = 0; i < 20; i++) push(0);                                 // erst am Ende ruhig gestanden
+    for (let i = 0; i <= 12; i++) push(0.8 * (i / 12));                   // nächste beginnt, Video endet
+    a.finalize();
+    const found = [...new Set(a.reps.flatMap((r) => r.issues.map((i) => i.key)))];
+    out.push({ name: `Video: nie ganz aufgerichtet, Anfang beim Hochkommen (${label})`, ok: a.reps.length === 5 && !found.includes("too_fast"), reps: a.reps.length, view: a.view, found: [...found, ...a.discardLog.map((x) => x.reason)] });
+  }
   // 7) Live (ohne Video-Modus) bleibt wie bisher: Bewegung vor der Kalibrierung zählt nicht
   {
     const a = new SquatAnalyzer();
