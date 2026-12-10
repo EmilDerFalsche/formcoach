@@ -465,8 +465,12 @@ export class SquatAnalyzer {
       if (m.hipTilt > T.asymTilt.major) add("asymmetric", "major", m.hipTilt);
       else if (m.hipTilt > T.asymTilt.minor || Math.abs(m.hipShift) > T.asymShift) add("asymmetric", "minor", m.hipTilt);
     }
-    if (m.heelLift > T.heelsUp.major) add("heels_up", "major", m.heelLift);
-    else if (m.heelLift > T.heelsUp.minor) add("heels_up", "minor", m.heelLift);
+    // Fersen nur seitlich/schräg: von vorn sieht die Kamera den Fuß fast nur von der Spitze, das Abheben
+    // der Ferse ist dort kaum messbar (Fehlalarm im Test vom 10.12. bei einer sehr tiefen Kniebeuge).
+    if (sideLike) {
+      if (m.heelLift > T.heelsUp.major) add("heels_up", "major", m.heelLift);
+      else if (m.heelLift > T.heelsUp.minor) add("heels_up", "minor", m.heelLift);
+    }
     if (m.descentSec < T.tooFastSec) add("too_fast", "minor", m.descentSec);
 
     issues.sort((a, b) => (a.severity === b.severity ? PRIORITY.indexOf(a.key) - PRIORITY.indexOf(b.key) : a.severity === "major" ? -1 : 1));

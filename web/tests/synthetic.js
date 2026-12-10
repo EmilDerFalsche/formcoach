@@ -46,7 +46,8 @@ function frontPose(s, err) {
   const cx = 0.5;
   const set = (i, x, y) => (lm[i] = { x, y, visibility: 0.99 });
   set(27, cx - aw, 0.85); set(28, cx + aw, 0.85);
-  set(29, cx - aw, 0.87); set(30, cx + aw, 0.87);
+  const heelUp = err.heels ? 0.03 * s : 0;
+  set(29, cx - aw, 0.87 - heelUp); set(30, cx + aw, 0.87 - heelUp);
   set(31, cx - aw - 0.02, 0.88); set(32, cx + aw + 0.02, 0.88);
   set(25, cx - aw + kneeIn, 0.85 - shin + kneeDrop); set(26, cx + aw - kneeIn, 0.85 - shin + kneeDrop);
   const hy = 0.85 - shin - thigh + hipDrop;
@@ -208,6 +209,7 @@ export function runTests() {
     { name: "Front – zu flach", fn: frontPose, err: { shallow: true }, expect: ["shallow"], view: "front" },
     { name: "Front – Knie innen", fn: frontPose, err: { knees: true }, expect: ["knees_in"], view: "front" },
     { name: "Front – asymmetrisch", fn: frontPose, err: { asym: true }, expect: ["asymmetric"], view: "front" },
+    { name: "Front – Fersen von vorn nicht geprüft", fn: frontPose, err: { heels: true }, expect: [], view: "front" },
     // Kamera zu nah: Füße abgeschnitten (etwa 80 % des Körpers im Bild)
     { name: "Seite ohne Füße – sauber", fn: noFeet(sidePose), err: {}, expect: [], view: "side", noFeet: true },
     { name: "Seite ohne Füße – zu flach", fn: noFeet(sidePose), err: { shallow: true }, expect: ["shallow"], view: "side", noFeet: true },
