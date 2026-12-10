@@ -43,7 +43,15 @@ export const THRESHOLDS = {
   backlogMax: 4000,       // Video: so viele Bilder vor der Kalibrierung merken (~2 min bei 30 Bildern/s)
   cutRepRise: 0.6,
   missedStart: 0.7,
-  valleyRise: 0.15,       // nach einem Tiefpunkt so weit wieder abgesunken -> neue Wdh. beginnt (ohne ganz aufzustehen)       // erstes Bild einer Wdh. schon so tief (über dem Stand): Absenken nicht gesehen -> nicht werten        // Video endet beim Hochkommen: zählt, wenn die Hüfte schon wieder so weit oben ist (Anteil der Tiefe)
+  valleyRise: 0.15,
+  minRepSec: 0.4,         // kürzer kann eine Kniebeuge nicht sein -> Messfehler
+  // Seitlich mit Füßen im Bild ist der Kniewinkel ein zweites, vom Stand unabhängiges Signal:
+  kneeGlitch: 150,        // Knie fast gestreckt, Hüfte aber deutlich tiefer -> unmöglich, Bild ignorieren
+  glitchDepth: 0.35,
+  kneeStart: 130,         // Knie so weit gebeugt -> Wdh. beginnt schon bei kleinerer Hüftbewegung …
+  startDepthKnee: 0.15,
+  kneeRep: 120,           // … und zählt, wenn das Knie mindestens so stark gebeugt war
+  minRepDepthKnee: 0.2,       // nach einem Tiefpunkt so weit wieder abgesunken -> neue Wdh. beginnt (ohne ganz aufzustehen)       // erstes Bild einer Wdh. schon so tief (über dem Stand): Absenken nicht gesehen -> nicht werten        // Video endet beim Hochkommen: zählt, wenn die Hüfte schon wieder so weit oben ist (Anteil der Tiefe)
   calibStillness: 0.15,   // erlaubte Fuß-/Hüftbewegung während Kalibrierung (rel. Schienbein)
   feetMoved: 0.4,         // Füße weiter bewegt (rel. Schienbein) -> Wdh. ungültig / neu kalibrieren
   kneeMoved: 0.9,         // ohne Füße im Bild: Knie weiter bewegt (rel. Oberschenkel) -> wie feetMoved
@@ -184,6 +192,14 @@ export class SquatAnalyzer {
     const b = this.base;
     const y = this._ys(f);
     const d = (y.hipY - b.hipY) / b.thigh; // 0 = stehend, ~1 = Hüfte auf Kniehöhe
+    // Kniewinkel nur seitlich mit Füßen im Bild verlässlich (sonst null)
+    const knee = b.view === "side" && b.feet && Number.isFinite(y.knee) ? y.knee : null;
+    // Messfehler: Hüfte viel tiefer als "oben", Knie aber fast gestreckt (z. B. wenn das Modell die Person
+    // kurz verliert, weil der Kopf aus dem Bild ragt, und sie an falscher Stelle wiederfindet)
+    const lowNow = Math.max(0, this.state === "down" && this.rep ? this.rep.low : this.standLow);
+    if (knee != null && knee > THRESHOLDS.kneeGlitch && d > lowNow + THRESHOLDS.glitchDepth) {
+      return this._status("low_vis", "Messung unsicher – ganz ins Bild, auch der Kopf", f);
+    }
     const feetMove = this._feetMove(f);
     if (this.trace.length === 0 || tMs - this.trace[this.trace.length - 1].t > 50) this.trace.push({ t: tMs, d });
 
@@ -211,7 +227,8 @@ export class SquatAnalyzer {
       // Bei schnellen Sätzen richtet man sich zwischen den Wiederholungen oft nicht ganz auf.
       this.standLow = Math.min(this.standLow, d);
       const low = Math.max(0, this.standLow);
-      if (d > low + THRESHOLDS.startDepth) {
+      const kneeBent = knee != null && knee <= THRESHOLDS.kneeStart && d > low + THRESHOLDS.startDepthKnee;
+      if (d > low + THRESHOLDS.startDepth || kneeBent) {
         this.state = "down";
         this.rep = { start: tMs, frames: [], low };
       } else if (d < 0.08) {
@@ -231,8 +248,8 @@ export class SquatAnalyzer {
         this.state = "standing";
         this.standLow = d;
         this._finishRep(rep, tMs);
-      } else if (v && v.d < rep.low + 0.5 * (rep.maxD - rep.low) && d > v.d + THRESHOLDS.valleyRise
-        && rep.maxD - v.d >= THRESHOLDS.minRepDepth) {
+      } else if (v && v.d < rep.low + 0.6 * (rep.maxD - rep.low) && d > v.d + THRESHOLDS.valleyRise
+        && this._deepEnough(rep.frames.slice(0, v.i + 1), Math.max(rep.low, v.d))) {
         // Nicht ganz aufgerichtet und schon wieder auf dem Weg nach unten: am Tiefpunkt dazwischen trennen
         const done = { ...rep, frames: rep.frames.slice(0, v.i + 1) };
         this.rep = { start: v.t, frames: rep.frames.slice(v.i), low: Math.max(0, v.d), maxD: Math.max(...rep.frames.slice(v.i).map((x) => x.d)) };
@@ -303,10 +320,22 @@ export class SquatAnalyzer {
     return (move / b.shin) * scale;
   }
 
+  /**
+   * Tief genug für eine Wiederholung? Die Hüfte ist weit genug abgesunken – oder (seitlich mit Füßen im Bild)
+   * etwas weniger weit, aber das Knie war dabei deutlich gebeugt.
+   */
+  _deepEnough(frames, low) {
+    const amp = Math.max(...frames.map((x) => x.d)) - low;
+    if (amp >= THRESHOLDS.minRepDepth) return true;
+    if (!(this.base.view === "side" && this.base.feet)) return false;
+    const knees = frames.map((x) => x.knee).filter((v) => Number.isFinite(v));
+    return knees.length > 0 && Math.min(...knees) <= THRESHOLDS.kneeRep && amp >= THRESHOLDS.minRepDepthKnee;
+  }
+
   /** Abgeschlossene Bewegung prüfen und als Wiederholung werten (oder verwerfen). */
   _finishRep(done, endT) {
     const maxD = Math.max(...done.frames.map((x) => x.d));
-    if (maxD - done.low < THRESHOLDS.minRepDepth || done.frames.length < 5) return;
+    if (done.frames.length < 5 || !this._deepEnough(done.frames, done.low)) return;
     const reason = this._implausible(done, endT);
     if (reason) { this._discard(reason, endT); return; }
     const rep = this._evaluate(done, endT);
@@ -356,6 +385,7 @@ export class SquatAnalyzer {
   /** Bewegungen, die keine Kniebeuge sein können (hinstellen, bücken, zum Handy laufen). */
   _implausible(rep, endT) {
     const T = THRESHOLDS, fr = rep.frames;
+    if ((endT - rep.start) / 1000 < T.minRepSec) return "zu kurz (Messfehler)";
     // Video beginnt mitten in der Bewegung: das Absenken ist nicht zu sehen (sonst "zu schnell" mit 0 s)
     if (fr[0].d > (rep.low ?? 0) + T.missedStart) return "Anfang der Bewegung nicht im Bild";
     if (Math.max(...fr.map((x) => x.d)) > T.maxPlausibleDepth) return "zu tief für eine Kniebeuge";

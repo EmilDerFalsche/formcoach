@@ -235,6 +235,26 @@ function extraTests() {
     const ok = clean.every((x) => x < 100 && x >= 80) && errs.every((x) => x < Math.min(...clean));
     out.push({ name: "Punkte: sauber 80–99, mit Fehler darunter", ok, reps: clean.length, view: "side", found: [`sauber ${clean.join("/")}`, `Fehler ${errs.join("/")}`] });
   }
+  // 6e) Test vom 10.12. (7. Video, seitlich): Kopf im Stand außerhalb des Bildes. Oben verliert das Modell die
+  //     Person (Lücken) und findet sie kurz an falscher Stelle wieder (Sprünge, Knie gestreckt). Dazwischen
+  //     halbtiefe Kniebeugen ohne ganz aufzustehen. Erwartet: genau 5 Wdh., keine Mini-Wdh. aus Messfehlern.
+  {
+    const a = new SquatAnalyzer({ video: true });
+    let t = 0; const push = (lm) => { a.update(lm, t, 1); t += dt; };
+    const glitch = () => sidePose(0, {}).map((p) => ({ ...p, y: p.y + 0.13 }));
+    for (let i = 0; i < 30; i++) push(sidePose(0, {}));
+    for (let r = 0; r < 5; r++) {
+      for (let i = 0; i < 6; i++) push(sidePose(0.2, {}));
+      for (let i = 0; i < 3; i++) push(glitch());                       // falsch wiedergefunden
+      for (let i = 0; i < 4; i++) push(null);                           // Person verloren
+      for (let i = 0; i < 6; i++) push(sidePose(0.2, {}));
+      for (let i = 0; i <= 12; i++) push(sidePose(0.2 + 0.25 * (i / 12), {}));
+      for (let i = 12; i >= 0; i--) push(sidePose(0.2 + 0.25 * (i / 12), {}));
+    }
+    for (let i = 0; i < 10; i++) push(sidePose(0.2, {}));
+    a.finalize();
+    out.push({ name: "Video: Kopf oben aus dem Bild, Messfehler, halbtiefe Kniebeugen", ok: a.reps.length === 5, reps: a.reps.length, view: a.view, found: a.discardLog.map((x) => x.reason) });
+  }
   // 7) Live (ohne Video-Modus) bleibt wie bisher: Bewegung vor der Kalibrierung zählt nicht
   {
     const a = new SquatAnalyzer();
