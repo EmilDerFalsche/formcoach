@@ -516,6 +516,7 @@ async function startVideo(file) {
     else await analyzeVideoLinear(total, preset);
     if (my !== session || !running) return;
     analyzer.finalize?.(); // Wiederholung, die das Videoende abschneidet
+    videoInfo.unfinished = !!analyzer.unfinishedRep;
     if (!activeEx.tennis) await backfillSnapshots(my); // Zeiten = Videozeit (bei Tennis-Zeitlupe nicht)
     if (my === session && running) finish();
   } catch (e) {
@@ -708,6 +709,9 @@ function renderResult(reps, sum, trace, view, ex = activeEx) {
   });
   const note = ex.viewNote(view, reps);
   if (note) tips.insertAdjacentHTML("beforeend", `<p class="hint">${note}</p>`);
+  if (mode === "video" && videoInfo?.unfinished) {
+    tips.insertAdjacentHTML("beforeend", `<p class="hint">Die letzte Bewegung wurde nicht gezählt: Das Video endet, bevor du wieder hochgekommen bist. Lass die Aufnahme nach der letzten ${ex.unit.dat ?? ex.unit.one} noch kurz weiterlaufen.</p>`);
+  }
   const vo = videoInfo?.objects;
   if (ex.tennis && mode === "video" && vo?.enabled && lastExport) {
     let msg = "";

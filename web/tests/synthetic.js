@@ -172,6 +172,16 @@ function extraTests() {
     const ok = a.reps.length === 6 && a.view === "side";
     out.push({ name: `Video ohne Pause am Anfang, Ende abgeschnitten${feetCut ? " (ohne Füße)" : ""}`, ok, reps: a.reps.length, view: a.view, found: [...new Set(a.reps.flatMap((r) => r.issues.map((i) => i.key)))] });
   }
+  // 6b) Video endet in der Hocke (wie Test vom 10.12., 2. Video): nicht zählen, aber merken
+  {
+    const a = new SquatAnalyzer({ video: true });
+    let t = 0; const push = (s) => { a.update(sidePose(s, {}), t, 1); t += dt; };
+    for (let i = 0; i < 30; i++) push(0);
+    for (let r = 0; r < 2; r++) { for (let i = 0; i <= 24; i++) push(i / 24); for (let i = 24; i >= 0; i--) push(i / 24); for (let i = 0; i < 10; i++) push(0); }
+    for (let i = 0; i <= 24; i++) push(i / 24); for (let i = 0; i < 40; i++) push(0.95 + 0.05 * Math.sin(i / 5)); // unten geblieben
+    a.finalize();
+    out.push({ name: "Video endet in der Hocke: nicht zählen, Hinweis", ok: a.reps.length === 2 && a.unfinishedRep === true, reps: a.reps.length, view: a.view, found: [`unfertig=${a.unfinishedRep}`] });
+  }
   // 7) Live (ohne Video-Modus) bleibt wie bisher: Bewegung vor der Kalibrierung zählt nicht
   {
     const a = new SquatAnalyzer();

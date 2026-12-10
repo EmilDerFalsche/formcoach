@@ -159,7 +159,9 @@ export class SquatAnalyzer {
     if (fr.length < 5) return;
     const maxD = Math.max(...fr.map((x) => x.d));
     const last = fr[fr.length - 1];
-    if (maxD < THRESHOLDS.minRepDepth || last.d > maxD * THRESHOLDS.cutRepRise) return;
+    if (maxD < THRESHOLDS.minRepDepth) return;
+    // Video endet in der Hocke (nicht wieder hochgekommen): nicht zählen, aber in der Auswertung erwähnen
+    if (last.d > maxD * THRESHOLDS.cutRepRise) { this.unfinishedRep = true; return; }
     const endT = last.t;
     const reason = this._implausible(done, endT);
     if (reason) { this.discarded++; this.onEvent("discarded", reason); return; }
