@@ -1,4 +1,6 @@
 # Veröffentlicht den Ordner web/ auf GitHub Pages bei jedem Push auf main.
+# Zusätzlich: der Branch "optimierung" (falls vorhanden) als Testversion unter /test/.
+# Die echte App (main) bleibt davon unberührt.
 # Zwei Jobs (Hochladen, dann Veröffentlichen) wie in GitHubs Vorlage: so ist das
 # hochgeladene Paket sicher sichtbar, bevor der Veröffentlichen-Schritt danach sucht.
 name: Deploy to GitHub Pages
@@ -22,10 +24,32 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: main
+      - name: Testversion (Branch optimierung) holen
+        id: test
+        continue-on-error: true
+        uses: actions/checkout@v4
+        with:
+          ref: optimierung
+          path: test
+      - name: Seite zusammenbauen
+        run: |
+          mkdir _site
+          cp -r main/web/. _site/
+          if [ "${{ steps.test.outcome }}" = "success" ] && [ -d test/web ]; then
+            mkdir _site/test
+            cp -r test/web/. _site/test/
+            # als Testversion erkennbar (Titel, Name beim Installieren)
+            sed -i 's#<title>Formcoach</title>#<title>Formcoach TEST</title>#' _site/test/index.html
+            sed -i 's#"name": "Formcoach"#"name": "Formcoach Test"#; s#"short_name": "Formcoach"#"short_name": "FC Test"#' _site/test/manifest.json
+            sed -i 's#<span class="wordmark">Form<i>coach</i></span>#<span class="wordmark">Form<i>coach</i> <small style="font:600 12px sans-serif;background:\#e5484d;color:\#fff;padding:2px 6px;border-radius:6px;vertical-align:middle">TEST</small></span>#' _site/test/index.html
+          fi
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: web
+          path: _site
 
   deploy:
     needs: build
