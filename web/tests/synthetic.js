@@ -255,6 +255,19 @@ function extraTests() {
     a.finalize();
     out.push({ name: "Video: Kopf oben aus dem Bild, Messfehler, halbtiefe Kniebeugen", ok: a.reps.length === 5, reps: a.reps.length, view: a.view, found: a.discardLog.map((x) => x.reason) });
   }
+  // 6f) Test vom 10.12. (7. Video): Die erste Kniebeuge beginnt im Video, die Person wird aber erst in der Hocke
+  //     erkannt (Kopf oben aus dem Bild). Erwartet: zählen, aber ohne "zu schnell"; danach 3 normale Wdh.
+  {
+    const a = new SquatAnalyzer({ video: true });
+    let t = 0; const push = (lm) => { a.update(lm, t, 1); t += dt; };
+    for (let i = 0; i < 8; i++) push(null);                               // Person noch nicht erkannt
+    for (let i = 24; i >= 0; i--) push(sidePose(i / 24, {}));              // erst unten erkannt, dann hoch
+    for (let i = 0; i < 20; i++) push(sidePose(0, {}));
+    for (let r = 0; r < 3; r++) { for (let i = 0; i <= 30; i++) push(sidePose(i / 30, {})); for (let i = 30; i >= 0; i--) push(sidePose(i / 30, {})); for (let i = 0; i < 10; i++) push(sidePose(0, {})); }
+    a.finalize();
+    const first = a.reps[0];
+    out.push({ name: "Video: erste Wdh. erst in der Hocke erkannt -> zählen, Tempo nicht bewerten", ok: a.reps.length === 4 && !!first?.partialStart && !first.issues.some((i) => i.key === "too_fast"), reps: a.reps.length, view: a.view, found: [...(first?.issues ?? []).map((i) => i.key), ...a.discardLog.map((x) => x.reason)] });
+  }
   // 7) Live (ohne Video-Modus) bleibt wie bisher: Bewegung vor der Kalibrierung zählt nicht
   {
     const a = new SquatAnalyzer();

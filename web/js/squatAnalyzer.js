@@ -43,6 +43,7 @@ export const THRESHOLDS = {
   backlogMax: 4000,       // Video: so viele Bilder vor der Kalibrierung merken (~2 min bei 30 Bildern/s)
   cutRepRise: 0.6,
   missedStart: 0.7,
+  firstFrameMs: 120,      // so nah am ersten Bild gilt eine Bewegung als "vor der Aufnahme begonnen"
   valleyRise: 0.15,
   minRepSec: 0.4,         // kürzer kann eine Kniebeuge nicht sein -> Messfehler
   // Seitlich mit Füßen im Bild ist der Kniewinkel ein zweites, vom Stand unabhängiges Signal:
@@ -111,6 +112,7 @@ export class SquatAnalyzer {
    * @returns {{status:string, message:string, frame?:object, depth?:number, gesture?:number}}
    */
   update(landmarks, tMs, aspect = 1) {
+    if (this.firstT == null) this.firstT = tMs; // erstes Bild des Videos / Satzes (auch ohne erkannte Person)
     if (this.state === "finished") return this._status("finished", "Satz beendet");
     if (!landmarks) { this.gestureSince = null; return this._status("no_person", "Keine Person erkannt"); }
     const f = computeFrame(landmarks, aspect);
@@ -339,6 +341,7 @@ export class SquatAnalyzer {
     const reason = this._implausible(done, endT);
     if (reason) { this._discard(reason, endT); return; }
     const rep = this._evaluate(done, endT);
+    if (done.partialStart) rep.partialStart = true;
     this.reps.push(rep);
     this.onRep(rep);
   }
@@ -385,9 +388,14 @@ export class SquatAnalyzer {
   /** Bewegungen, die keine Kniebeuge sein können (hinstellen, bücken, zum Handy laufen). */
   _implausible(rep, endT) {
     const T = THRESHOLDS, fr = rep.frames;
+    // Erstes Bild schon tief: Das Absenken wurde nicht gesehen. Beginnt die Bewegung mit dem allerersten Bild,
+    // startete sie vor der Aufnahme -> nicht werten. Kommt sie erst nach Bildern ohne erkannte Person (z. B. Kopf
+    // oben aus dem Bild), fand sie im Video statt -> werten, nur das Tempo ist dann unbekannt.
+    if (fr[0].d > (rep.low ?? 0) + T.missedStart) {
+      if (rep.start - (this.firstT ?? rep.start) < T.firstFrameMs) return "Video beginnt mitten in der Bewegung";
+      rep.partialStart = true;
+    }
     if ((endT - rep.start) / 1000 < T.minRepSec) return "zu kurz (Messfehler)";
-    // Video beginnt mitten in der Bewegung: das Absenken ist nicht zu sehen (sonst "zu schnell" mit 0 s)
-    if (fr[0].d > (rep.low ?? 0) + T.missedStart) return "Anfang der Bewegung nicht im Bild";
     if (Math.max(...fr.map((x) => x.d)) > T.maxPlausibleDepth) return "zu tief für eine Kniebeuge";
     if (Math.max(...fr.map((x) => x.trunk)) > T.maxPlausibleTrunk) return "Oberkörper unter Hüfthöhe";
     // Füße während der Bewegung versetzt (gemessen ab Beginn der Wdh., nicht ab dem Kalibrieren:
@@ -575,7 +583,7 @@ export class SquatAnalyzer {
       if (m.heelLift > T.heelsUp.major) add("heels_up", "major", m.heelLift);
       else if (m.heelLift > T.heelsUp.minor) add("heels_up", "minor", m.heelLift);
     }
-    if (m.descentSec < T.tooFastSec) add("too_fast", "minor", m.descentSec);
+    if (m.descentSec < T.tooFastSec && !rep.partialStart) add("too_fast", "minor", m.descentSec); // Absenken nicht gesehen -> Tempo unbekannt
 
     issues.sort((a, b) => (a.severity === b.severity ? PRIORITY.indexOf(a.key) - PRIORITY.indexOf(b.key) : a.severity === "major" ? -1 : 1));
     // Stufenlose Punktzahl: dieselben Merkmale und Ansichten wie bei den Fehlern, aber mit Abzug schon vor der Grenze
@@ -592,7 +600,7 @@ export class SquatAnalyzer {
       const p = penalty(m.hipTilt, { ideal: I.hipTilt, minor: T.asymTilt.minor, major: T.asymTilt.major });
       parts.push({ key: "asymmetric", minus: Math.abs(m.hipShift) > T.asymShift ? Math.max(p, MINOR_PTS) : p });
     }
-    part("too_fast", m.descentSec, { ideal: I.descentSec, minor: T.tooFastSec, major: I.descentMajor });
+    if (!rep.partialStart) part("too_fast", m.descentSec, { ideal: I.descentSec, minor: T.tooFastSec, major: I.descentMajor });
     const { score, points } = scoreFrom(parts);
 
     const ml = this.classifier ? this.classifier.predictMany(bottom.map((x) => x.feats)) : null;

@@ -744,7 +744,7 @@ function renderResult(reps, sum, trace, view, ex = activeEx) {
       ? `<li class="pts">Punktabzug: ${r.points.map((p) => `${POINT_LABEL[p.key] ?? ex.issues[p.key]?.title ?? p.key} −${p.minus}`).join(", ")}</li>` : "";
     el.innerHTML = `<summary>${r.snapshot ? `<img class="rep-thumb" src="${r.snapshot}" alt="" />` : ""}<span class="rep-score ${cls}">${r.score}</span><span>${label} ${r.index}</span><small>${issueText}</small></summary>
       ${r.snapshot ? `<img class="rep-snap" src="${r.snapshot}" alt="Standbild ${label} ${r.index}" />` : ""}
-      <ul class="metrics">${pts}${lines}${ml}</ul>`;
+      <ul class="metrics">${pts}${r.partialStart ? "<li>Absenken nicht im Bild erkannt – Tempo nicht bewertet</li>" : ""}${lines}${ml}</ul>`;
     list.appendChild(el);
   });
   $("lg-line-label").textContent = ex.chart.line;
@@ -808,7 +808,7 @@ function buildWorkout(reps, sum, trace, view, ex = activeEx) {
     avg_score: sum.avgScore,
     top_issue: sum.ranked[0]?.key ?? null,
     reps: reps.map((r) => ({
-      index: r.index, score: r.score, view: r.view, points: r.points,
+      index: r.index, score: r.score, view: r.view, points: r.points, partialStart: r.partialStart || undefined,
       start: Math.round(r.start), end: Math.round(r.end),
       issues: r.issues.map(({ key, severity }) => ({ key, severity })),
       metrics: roundObj(r.metrics), depthParts: r.depthParts,
