@@ -153,7 +153,7 @@ async function prepare(my) {
   if (my !== session) return;
   const gestures = mode === "live" && $("opt-gesture").checked;
   analyzer = activeEx.create({
-    classifier: activeEx.usesClassifier && $("opt-ml").checked ? classifier : null,
+    classifier: activeEx.usesClassifier ? classifier : null, // läuft immer mit, Anzeige nur mit Einstellung
     hand: sel.hand,
     onRep,
     onEvent,
@@ -646,7 +646,7 @@ function finish() {
     date: new Date().toISOString(), mode, view,
     baseline: analyzer.base, thresholds, discarded: analyzer.discarded, discardedReasons: analyzer.discardLog, discardedSwings: analyzer.discardedSwings,
     video: mode === "video" ? videoInfo : undefined,
-    reps: reps.map(({ ml, snapshot, ...r }) => ({ ...r, ml: ml ? { label: ml.label, confidence: ml.confidence } : null })),
+    reps: reps.map(({ snapshot, ...r }) => r),
     trace: trace.map((p) => ({ t: Math.round(p.t), d: Math.round(p.d * 1000) / 1000 })),
   };
   renderResult(reps, sum, trace, view, ex);
@@ -737,7 +737,7 @@ function renderResult(reps, sum, trace, view, ex = activeEx) {
     el.className = "rep";
     const cls = scoreClass(r.score);
     const issueText = r.issues.length ? r.issues.map((i) => `${ex.issues[i.key]?.title ?? i.key}${i.severity === "major" ? " (deutlich)" : ""}`).join(", ") : "Keine Fehler";
-    const ml = r.ml ? `<li>KI-Einschätzung: <b>${ML_LABEL_TEXT[r.ml.label]}</b> (${Math.round(r.ml.confidence * 100)} %)</li>` : "";
+    const ml = r.ml && $("opt-ml").checked ? `<li>KI-Einschätzung: <b>${ML_LABEL_TEXT[r.ml.label]}</b> (${Math.round(r.ml.confidence * 100)} %)</li>` : "";
     const lines = ex.metricLines(r, view).filter(Boolean).map((l) => `<li>${l}</li>`).join("");
     // Wofür wie viele Punkte abgezogen wurden (stufenlose Punktzahl)
     const pts = Array.isArray(r.points) && r.points.length
@@ -809,6 +809,8 @@ function buildWorkout(reps, sum, trace, view, ex = activeEx) {
     top_issue: sum.ranked[0]?.key ?? null,
     reps: reps.map((r) => ({
       index: r.index, score: r.score, view: r.view, points: r.points, partialStart: r.partialStart || undefined,
+      ml: r.ml ? { label: r.ml.label, confidence: Math.round(r.ml.confidence * 1000) / 1000, rules: r.ml.rules, agree: r.ml.agree, alsoInRules: r.ml.alsoInRules } : undefined,
+      train: r.train ?? undefined,
       start: Math.round(r.start), end: Math.round(r.end),
       issues: r.issues.map(({ key, severity }) => ({ key, severity })),
       metrics: roundObj(r.metrics), depthParts: r.depthParts,
@@ -1036,7 +1038,55 @@ $("btn-train").addEventListener("click", () => {
   const first = orderedGroups()[0];
   openTraining(homeItems.length || focusId ? first.sel : null, false);
 });
-$("btn-settings").addEventListener("click", () => openSheet("settings-sheet"));
+$("btn-settings").addEventListener("click", () => { openSheet("settings-sheet"); renderMlStat(); });
+
+// ---------- KI-Daten (läuft nebenbei mit, für späteres Nachtrainieren) ----------
+/** Alle gespeicherten Kniebeugen-Wiederholungen mit KI-Urteil und Messwerten. */
+async function collectMlRows() {
+  let items = [];
+  try { items = (await cloud.listWorkouts()).items; } catch {}
+  const rows = [];
+  for (const w of items) {
+    if (w.exercise !== "squat" || !Array.isArray(w.reps)) continue;
+    for (const r of w.reps) {
+      if (!r.ml || !r.train) continue;
+      rows.push({
+        performed_at: w.performed_at, client_id: w.client_id, mode: w.mode, view: r.view ?? w.view, rep: r.index, score: r.score,
+        rule_issues: (r.issues ?? []).map((i) => `${i.key}:${i.severity}`), rules: r.ml.rules,
+        ml: r.ml.label, ml_confidence: r.ml.confidence, agree: r.ml.agree, ml_in_rules: r.ml.alsoInRules,
+        feats: r.train.feats,
+      });
+    }
+  }
+  return rows;
+}
+async function renderMlStat() {
+  const rows = await collectMlRows();
+  const agree = rows.filter((r) => r.agree).length;
+  $("ml-stat").textContent = rows.length
+    ? `${rows.length} Wiederholungen gesammelt · KI und Regeln einig bei ${agree} (${Math.round((agree / rows.length) * 100)} %)`
+    : "Noch keine KI-Daten. Sie werden ab jetzt bei jeder Kniebeuge gesammelt.";
+  $("btn-ml-export").hidden = !rows.length;
+}
+$("btn-ml-export").addEventListener("click", async () => {
+  const rows = await collectMlRows();
+  if (!rows.length) return;
+  const data = {
+    app: "FormCoach", kind: "ml-training-data", date: new Date().toISOString(),
+    features: ["left_knee_angle", "right_knee_angle", "left_hip_angle", "right_hip_angle", "left_ankle_angle", "right_ankle_angle", "spine_angle", "torso_lean", "left_knee_lateral", "right_knee_lateral", "symmetry_score", "hip_depth"],
+    labels: classifier?.labels ?? null, count: rows.length, agree: rows.filter((r) => r.agree).length, rows,
+  };
+  const name = `formcoach-ki-daten-${data.date.slice(0, 10)}.json`;
+  const file = new File([JSON.stringify(data, null, 1)], name, { type: "application/json" });
+  if (navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: "FormCoach KI-Daten" }); return; } catch (e) { if (e.name === "AbortError") return; }
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(file);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+});
 $("btn-live").addEventListener("click", closeSheets);
 $("file-input").addEventListener("change", closeSheets);
 

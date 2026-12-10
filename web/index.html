@@ -146,7 +146,9 @@
       <label class="setting"><span>Sprach-Feedback<small>Hinweise nach jeder Wiederholung vorlesen</small></span><input type="checkbox" class="switch" id="opt-voice" checked /></label>
       <label class="setting"><span>Start &amp; Stopp per Handzeichen<small>Hand über den Kopf heben startet und beendet den Satz</small></span><input type="checkbox" class="switch" id="opt-gesture" checked /></label>
       <label class="setting"><span>Frontkamera<small>Selfie-Kamera statt Rückkamera</small></span><input type="checkbox" class="switch" id="opt-front" /></label>
-      <label class="setting"><span>KI-Einschätzung<small>Experimentell, noch unzuverlässig</small></span><input type="checkbox" class="switch" id="opt-ml" /></label>
+      <label class="setting"><span>KI-Einschätzung anzeigen<small>Die KI läuft bei Kniebeugen immer mit und sammelt Daten, beeinflusst die Punkte aber nicht</small></span><input type="checkbox" class="switch" id="opt-ml" /></label>
+      <button class="link-btn" id="btn-ml-export"><svg><use href="#i-download" /></svg>KI-Daten exportieren (für das Training)</button>
+      <p class="hint" id="ml-stat"></p>
       <label class="setting"><span>Pose-Modell<small>„Genau“ braucht mehr Rechenleistung</small></span>
         <select id="opt-model"><option value="full">Genau</option><option value="lite">Schnell</option></select>
       </label>

@@ -603,7 +603,22 @@ export class SquatAnalyzer {
     if (!rep.partialStart) part("too_fast", m.descentSec, { ideal: I.descentSec, minor: T.tooFastSec, major: I.descentMajor });
     const { score, points } = scoreFrom(parts);
 
-    const ml = this.classifier ? this.classifier.predictMany(bottom.map((x) => x.feats)) : null;
+    // KI läuft nebenbei mit (beeinflusst die Punkte nicht). Gespeichert wird, was sie sieht, was die Regeln sagen
+    // und die 12 Messwerte am tiefsten Punkt – damit kann man sie später mit echten Aufnahmen nachtrainieren.
+    const feats = bottom.map((x) => x.feats).filter((v) => v && v.every(Number.isFinite));
+    const pred = this.classifier && feats.length ? this.classifier.predictMany(feats) : null;
+    let ml = null;
+    if (pred) {
+      const labels = this.classifier.labels;
+      const rules = issues.find((i) => labels.includes(i.key))?.key ?? "correct"; // wichtigster Regel-Fehler, den die KI kennt
+      ml = {
+        label: pred.label, confidence: pred.confidence,
+        probs: Object.fromEntries(labels.map((l, i) => [l, Math.round(pred.probs[i] * 1000) / 1000])),
+        rules, agree: pred.label === rules,
+        alsoInRules: pred.label === "correct" ? issues.length === 0 : issues.some((i) => i.key === pred.label),
+      };
+    }
+    const train = feats.length ? { feats: feats[0].map((_, k) => Math.round(median(feats.map((v) => v[k])) * 1e4) / 1e4), frames: feats.length } : null;
 
     const r3 = (v) => Math.round(v * 1000) / 1000;
     const frames = fr.map((x) => ({
@@ -612,6 +627,6 @@ export class SquatAnalyzer {
       feetMove: x.feetMove == null ? null : r3(x.feetMove), swr: x.swr == null ? null : r3(x.swr),
     }));
     const depthParts = { kneeVsHip: r3(kneeVsHip), hipDrop: r3(hipDrop), byKnee: knees.length ? r3(byKnee) : null };
-    return { index: this.reps.length + 1, view, noFeet: !this.base.feet, metrics: m, depthParts, issues, score, points, ml, start: rep.start, end: endT, keyT: fr[bottomIdx].t, frames };
+    return { index: this.reps.length + 1, view, noFeet: !this.base.feet, metrics: m, depthParts, issues, score, points, ml, train, start: rep.start, end: endT, keyT: fr[bottomIdx].t, frames };
   }
 }

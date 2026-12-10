@@ -19,6 +19,24 @@
     const maxErr = Math.max(...ref.map(r => Math.max(...clf.predict(r.x).map((p, i) => Math.abs(p - r.p[i])))));
     html += `\n<span class="${maxErr < 1e-6 ? "ok" : "fail"}">${maxErr < 1e-6 ? "✓" : "✗"} Klassifikator JS == Python (max. Abweichung ${maxErr.toExponential(2)})</span>`;
   } catch (e) { html += `\n(Keine classifier_reference.json – Klassifikator-Abgleich übersprungen)`; }
+  // KI läuft nebenbei: gleiche Punkte mit und ohne KI, Urteil + Vergleich + Messwerte gespeichert
+  {
+    const { SquatAnalyzer } = await import("../js/squatAnalyzer.js");
+    const { sidePose } = await import("./synthetic.js");
+    const run = (c, err) => { const a = new SquatAnalyzer({ classifier: c }); let t = 0; const push = (s) => { a.update(sidePose(s, err), t, 1); t += 1000 / 30; };
+      for (let i = 0; i < 30; i++) push(0); for (let r = 0; r < 3; r++) { for (let i = 0; i <= 45; i++) push(i / 45); for (let i = 45; i >= 0; i--) push(i / 45); for (let i = 0; i < 15; i++) push(0); } return a.reps; };
+    let ok = !!clf, info = "";
+    for (const err of [{}, { shallow: true }, { lean: true }]) {
+      const withMl = run(clf, err), without = run(null, err);
+      const sameScore = withMl.length === without.length && withMl.every((r, i) => r.score === without[i].score);
+      const stored = withMl.every((r) => r.ml && typeof r.ml.agree === "boolean" && r.ml.rules && r.train?.feats?.length === 12 && r.train.feats.every(Number.isFinite));
+      const noMl = without.every((r) => r.ml === null);
+      ok = ok && sameScore && stored && noMl;
+      info += ` [${Object.keys(err)[0] ?? "sauber"}: KI=${withMl.map((r) => r.ml?.label).join("/")} Regeln=${withMl.map((r) => r.ml?.rules).join("/")}]`;
+    }
+    res.push({ name: "KI läuft nebenbei: Punkte unverändert, Urteil und Messwerte gespeichert", ok, reps: 3, view: "side", found: [info] });
+    html += `\n<span class="${ok ? "ok" : "fail"}">${ok ? "✓" : "✗"} KI läuft nebenbei: Punkte unverändert, Urteil und Messwerte gespeichert</span>${info}`;
+  }
   // Liegestütz & Tennis
   const { runExerciseTests } = await import("./exercises.test.js");
   const eres = runExerciseTests();
