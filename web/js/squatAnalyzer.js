@@ -55,6 +55,7 @@ export const THRESHOLDS = {
   minRepDepthKnee: 0.2,       // nach einem Tiefpunkt so weit wieder abgesunken -> neue Wdh. beginnt (ohne ganz aufzustehen)       // erstes Bild einer Wdh. schon so tief (über dem Stand): Absenken nicht gesehen -> nicht werten        // Video endet beim Hochkommen: zählt, wenn die Hüfte schon wieder so weit oben ist (Anteil der Tiefe)
   calibStillness: 0.15,   // erlaubte Fuß-/Hüftbewegung während Kalibrierung (rel. Schienbein)
   feetMoved: 0.4,         // Füße weiter bewegt (rel. Schienbein) -> Wdh. ungültig / neu kalibrieren
+  feetMovedInRep: 1.0,    // während der Wdh. darf der Fuß kurz weiter wandern (Fersen hoch, Messrauschen), danach muss er zurück sein
   kneeMoved: 0.9,         // ohne Füße im Bild: Knie weiter bewegt (rel. Oberschenkel) -> wie feetMoved
   maxPlausibleDepth: 2.0, // Hüfte tiefer als 2 Oberschenkellängen -> keine Kniebeuge
   maxPlausibleTrunk: 95,  // Schultern unter Hüfthöhe -> z. B. bücken, keine Kniebeuge
@@ -400,7 +401,18 @@ export class SquatAnalyzer {
     if (Math.max(...fr.map((x) => x.trunk)) > T.maxPlausibleTrunk) return "Oberkörper unter Hüfthöhe";
     // Füße während der Bewegung versetzt (gemessen ab Beginn der Wdh., nicht ab dem Kalibrieren:
     // ein kleiner Schritt vorher darf nicht dazu führen, dass alle folgenden Wdh. verworfen werden)
-    if (Math.max(...fr.map((x) => this._moveSince(fr[0].foot, x.foot))) > T.feetMoved) return "Füße bewegt";
+    // Entscheidend ist, wo die Füße am Ende stehen: Wer weggeht, steht danach woanders. Hebt man nur die Fersen
+    // (Test vom 12.12., Video 3), wandert der Knöchel kurz nach oben und kommt zurück – das ist kein Versetzen.
+    const k = Math.min(3, fr.length);
+    const avgFoot = (xs) => {
+      const m = (key) => { const v = xs.map((x) => x.foot?.[key]).filter(Number.isFinite); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : NaN; };
+      return { ax: m("ax"), ay: m("ay"), tx: m("tx"), ty: m("ty") };
+    };
+    const startFoot = avgFoot(fr.slice(0, k)), endFoot = avgFoot(fr.slice(-k));
+    if (this._moveSince(startFoot, endFoot) > T.feetMoved) return "Füße bewegt";
+    // Ohne Füße im Bild dienen die Knie als Bezug; die heben keine Ferse, darum dort die strengere Grenze
+    const inRep = this.base.feet ? T.feetMovedInRep : T.feetMoved;
+    if (Math.max(...fr.map((x) => this._moveSince(startFoot, x.foot))) > inRep) return "Füße bewegt";
     if ((endT - rep.start) / 1000 > T.maxRepSec) return "zu lang";
     return null;
   }

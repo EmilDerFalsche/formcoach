@@ -268,6 +268,23 @@ function extraTests() {
     const first = a.reps[0];
     out.push({ name: "Video: erste Wdh. erst in der Hocke erkannt -> zählen, Tempo nicht bewerten", ok: a.reps.length === 4 && !!first?.partialStart && !first.issues.some((i) => i.key === "too_fast"), reps: a.reps.length, view: a.view, found: [...(first?.issues ?? []).map((i) => i.key), ...a.discardLog.map((x) => x.reason)] });
   }
+  // 6g) Test vom 12.12. (Video 3 erneut, seitlich): Fersen stark hoch, die Zehen sind in der Hocke verdeckt
+  //     (nur der Knöchel ist messbar und wandert weit nach oben). Die Füße stehen danach wieder am selben Ort -> zählen.
+  {
+    const a = new SquatAnalyzer({ video: true });
+    let t = 0;
+    const lift = (s) => sidePose(s, { deep: true }).map((p, i) => {
+      if (i === 27 || i === 28) return { ...p, y: p.y - 0.15 * s, x: p.x + 0.03 * s };   // Knöchel: 0,75 Schienbeinlängen hoch
+      if (i === 29 || i === 30) return { ...p, y: p.y - 0.15 * s };                       // Ferse hoch
+      if (i === 31 || i === 32) return { ...p, visibility: s > 0.3 ? 0.1 : p.visibility }; // Zehen in der Hocke verdeckt
+      return p;
+    });
+    const push = (s) => { a.update(lift(s), t, 1); t += dt; };
+    for (let i = 0; i < 30; i++) push(0);
+    for (let r = 0; r < 5; r++) { for (let i = 0; i <= 30; i++) push(i / 30); for (let i = 30; i >= 0; i--) push(i / 30); for (let i = 0; i < 15; i++) push(0); }
+    a.finalize();
+    out.push({ name: "Fersen stark hoch, Zehen verdeckt: trotzdem zählen", ok: a.reps.length === 5, reps: a.reps.length, view: a.view, found: a.discardLog.map((x) => x.reason) });
+  }
   // 7) Live (ohne Video-Modus) bleibt wie bisher: Bewegung vor der Kalibrierung zählt nicht
   {
     const a = new SquatAnalyzer();
