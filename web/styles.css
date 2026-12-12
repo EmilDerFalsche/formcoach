@@ -315,6 +315,7 @@ em { font-style: italic; }
 .text-btn { background: none; border: none; color: var(--muted); font: inherit; font-size: .92rem; padding: 8px 6px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; max-width: 40vw; }
 .text-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .text-btn:active { color: var(--text); }
+.text-btn svg { width: 18px; height: 18px; }
 
 /* Streak (aus Entwurf A) */
 .streak-a { padding: 14px 0 22px; }

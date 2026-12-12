@@ -51,9 +51,23 @@ export async function initPose(variant = "full") {
   try { return await promise; } finally { if (loading?.promise === promise) loading = null; }
 }
 
-/** Startet das Laden im Hintergrund (z. B. sobald das Trainings-Fenster offen ist). Fehler werden beim echten Start gemeldet. */
+/**
+ * Startet das Laden im Hintergrund (beim App-Start und wenn das Trainings-Fenster aufgeht). Fehler werden beim
+ * echten Start gemeldet. Nach dem Laden rechnet das Modell einmal ein leeres Bild: Beim allerersten Bild baut der
+ * Browser die Grafikprogramme (Shader) auf, das dauert mehrere Sekunden – so passiert es, bevor man auf Start tippt.
+ */
+let warmed = null;
 export function warmUpPose(variant = "full") {
-  initPose(variant).catch(() => {});
+  initPose(variant).then((lm) => {
+    if (warmed === lm) return;
+    warmed = lm;
+    try {
+      const c = document.createElement("canvas");
+      c.width = 128; c.height = 128;
+      c.getContext("2d").fillRect(0, 0, 128, 128);
+      detect(c);
+    } catch {}
+  }).catch(() => {});
 }
 
 async function createLandmarker(variant) {

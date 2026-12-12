@@ -1313,6 +1313,12 @@ renderPicker();
 updateAccountButton();
 renderHistory();
 cloud.init();
+// KI-Modell schon beim App-Start im Hintergrund laden und vorwärmen, damit die erste Analyse nicht so lange
+// wartet (nicht im Datensparmodus; danach liegt es ohnehin im Zwischenspeicher des Handys)
+if (!navigator.connection?.saveData) {
+  const warm = () => warmUpPose($("opt-model").value);
+  if ("requestIdleCallback" in window) requestIdleCallback(warm, { timeout: 3000 }); else setTimeout(warm, 1500);
+}
 // Debug-Hook für Tests ohne Kamera: index.html?debug
 if (new URLSearchParams(location.search).has("debug")) {
   window.__formcoach = { renderResult, summarize, show, cloud, buildWorkout, saveWorkout, renderHistory, openAccount, exerciseOf };
