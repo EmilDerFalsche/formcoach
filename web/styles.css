@@ -279,6 +279,8 @@ select { background: var(--surface-2); color: var(--text); border: 1px solid var
 .link-btn.plain { border: none; margin-top: 0; padding: 6px; }
 .danger-link { border: none; color: var(--bad); margin-top: 8px; }
 .btn.wide { flex: 1; }
+.btn.share-btn { display: flex; width: 100%; margin-top: 14px; }
+.btn.share-btn[hidden] { display: none; }
 .profile { margin-top: 18px; }
 .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 12px; }
 .stat { padding: 14px 10px; border-radius: var(--radius-sm); background: var(--surface); border: 1px solid var(--border); text-align: center; }

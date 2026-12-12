@@ -8,6 +8,7 @@ import { Cloud, uuid } from "./cloud.js";
 import { EXERCISES, exerciseOf, photoUrl, HOME_EXERCISES, groupOf, TENNIS_ENABLED, isEnabledEx } from "./exercises.js";
 import { FrameRing, saveSnaps, loadSnaps } from "./snapshots.js";
 import { computeStreak } from "./streak.js";
+import { buildShareImage, shareImage, SHARE_URL } from "./share.js";
 
 const ring = new FrameRing(); // letzte Sekunden in kleiner Auflösung -> Standbilder im Schlüsselmoment
 
@@ -31,6 +32,7 @@ let lastExport = null;
 let activeEx = EXERCISES.squat;   // Übung des laufenden / angezeigten Satzes
 let videoInfo = null;             // Diagnose der Video-Analyse (für Export und Hinweise)
 let lastChart = null;             // zuletzt gezeichnetes Ergebnis-Diagramm (zum Neuzeichnen)
+let lastShare = null;             // angezeigte Auswertung (fürs Teilen-Bild)
 
 // ---------- Übungsauswahl ----------
 const sel = { exercise: "squat", stroke: "serve", hand: "R" };
@@ -679,8 +681,29 @@ const POINT_LABEL = {
 };
 const scoreClass = (s) => (s >= 85 ? "good" : s >= 60 ? "mid" : "bad");
 
+/** Angaben fürs Teilen-Bild der gerade angezeigten Auswertung. */
+function shareCardData() {
+  if (!lastShare) return null;
+  const { ex, reps, sum, view, date } = lastShare;
+  // Foto: die beste Wiederholung, von der es ein Standbild gibt
+  const best = reps.filter((r) => r.snapshot).sort((a, b) => b.score - a.score)[0];
+  const viewText = ex.tennis || ex.id === "pushup" ? "" : VIEW_TEXT[view];
+  return {
+    exercise: ex.name,
+    sub: `${reps.length} ${reps.length === 1 ? ex.unit.one : ex.unit.many}${viewText && viewText !== "–" ? ` · ${viewText}` : ""}`,
+    score: sum.avgScore,
+    scoreClass: scoreClass(sum.avgScore),
+    headline: sum.ranked.length ? `Noch zu verbessern: ${sum.ranked[0].title}` : "Saubere Technik – kein Fehler erkannt",
+    photo: best?.snapshot ?? null,
+    photoCaption: best ? `${ex.tennis ? "Schlag" : "Wdh."} ${best.index} · ${best.score} Punkte` : "",
+    date,
+  };
+}
+
 function renderResult(reps, sum, trace, view, ex = activeEx) {
   activeEx = ex;
+  lastShare = reps.length ? { ex, reps, sum, view, date: new Date() } : null;
+  $("btn-share").hidden = !reps.length;
   $("res-score").textContent = reps.length ? sum.avgScore : "–";
   $("score-ring").style.setProperty("--p", reps.length ? sum.avgScore : 0);
   $("score-ring").className = `score-ring ${reps.length ? scoreClass(sum.avgScore) : ""}`;
@@ -1097,6 +1120,7 @@ async function openWorkout(w) {
   const reps = w.reps.map((r) => ({ ...r, issues: r.issues ?? [], metrics: r.metrics ?? {}, snapshot: snaps?.reps?.[r.index] }));
   const ex = exerciseOf(w.exercise);
   renderResult(reps, summarize(reps, ex.issues, ex.unit), w.trace ?? [], w.view, ex);
+  if (lastShare) lastShare.date = new Date(w.performed_at);
   $("res-title").textContent = `${ex.name} · ${fmtDate(w.performed_at)} · ${w.rep_count} ${ex.unit.short}`;
   $("btn-export").hidden = true;
   $("res-saved").hidden = true;
@@ -1289,6 +1313,19 @@ $("file-input").addEventListener("change", (e) => {
   if (f) startVideo(f);
 });
 $("btn-stop").addEventListener("click", finish);
+// Ergebnis als Bild teilen (Story, Status, Kurzvideo). Das Bild verlässt das Handy erst über das Teilen-Menü.
+$("btn-share").addEventListener("click", async () => {
+  const d = shareCardData();
+  if (!d) return;
+  const btn = $("btn-share");
+  btn.disabled = true;
+  try {
+    const blob = await buildShareImage(d);
+    const slug = d.exercise.toLowerCase().replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    await shareImage(blob, `formcoach-${slug}-${d.score}.jpg`, `${d.exercise}: ${d.score} von 100 Punkten bei Formcoach. Schaffst du mehr? https://${SHARE_URL}/`);
+  } catch (e) { console.warn("Teilen fehlgeschlagen", e); }
+  finally { btn.disabled = false; }
+});
 $("btn-export").addEventListener("click", async () => {
   if (!lastExport) return;
   const name = `formcoach-${lastExport.date.slice(0, 19).replace(/[:T]/g, "-")}.json`;
@@ -1321,7 +1358,7 @@ if (!navigator.connection?.saveData) {
 }
 // Debug-Hook für Tests ohne Kamera: index.html?debug
 if (new URLSearchParams(location.search).has("debug")) {
-  window.__formcoach = { renderResult, summarize, show, cloud, buildWorkout, saveWorkout, renderHistory, openAccount, exerciseOf };
+  window.__formcoach = { renderResult, summarize, show, cloud, buildWorkout, saveWorkout, renderHistory, openAccount, exerciseOf, shareCardData, buildShareImage };
 }
 if ("serviceWorker" in navigator && location.protocol !== "file:") {
   navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then((r) => {
