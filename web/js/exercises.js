@@ -1,5 +1,5 @@
 // Übungskatalog: alles, was sich pro Übung unterscheidet (Analyse, Fehlertexte, Anzeige).
-import { SquatAnalyzer } from "./squatAnalyzer.js";
+import { SquatAnalyzer, THRESHOLDS as SQUAT_T } from "./squatAnalyzer.js";
 import { PushupAnalyzer } from "./pushupAnalyzer.js";
 import { TennisAnalyzer, STROKE_NAMES } from "./tennisAnalyzer.js";
 import { ISSUES as SQUAT_ISSUES } from "./feedback.js";
@@ -187,6 +187,9 @@ const TENNIS_JOINTS = {
 const REP_UNIT = { one: "Wiederholung", many: "Wiederholungen", dat: "Wiederholung", datMany: "Wiederholungen", none: "Keine Wiederholung erkannt", short: "Wdh." };
 const STROKE_UNIT = { one: "Schlag", many: "Schläge", dat: "Schlag", datMany: "Schlägen", none: "Kein Schlag erkannt", short: "Schläge" };
 
+/** Breite Kniebeuge (Sumo): bei mehr als der Hälfte der Wiederholungen standen die Füße deutlich weiter als schulterbreit. */
+export const isWideSquat = (reps) => reps.filter((r) => r.metrics?.stance > SQUAT_T.wideStance).length > reps.length / 2;
+
 const START_HINT_STAND = "Kurz halten, um zu starten. Danach ruhig hinstellen – seitlich oder frontal.";
 
 export const EXERCISES = {
@@ -205,6 +208,7 @@ export const EXERCISES = {
     stopHint: "Hand heben = Satz beenden",
     voice: { intro: "Stell dich hin und heb eine Hand über den Kopf, um zu starten.", ready: "Los geht's! Zum Beenden Hand heben.", afterStart: "Satz startet. Stell dich ruhig hin." },
     viewNote: (v, reps = []) => [
+      isWideSquat(reps) ? "Das war eher eine breite Kniebeuge (Sumo-Kniebeuge) als eine normale: Deine Füße standen deutlich weiter als schulterbreit auseinander. Das ist kein Fehler und kostet keine Punkte, es trainiert nur die Innenseite der Oberschenkel stärker." : "",
       v === "side" ? "Seitliche Aufnahme: Knie-nach-innen und Asymmetrie wurden nicht geprüft." : v === "front" ? "Frontale Aufnahme: Oberkörper-Vorlage und Fersen wurden nicht geprüft." : "",
       reps.some((r) => r.noFeet) ? "Die Füße waren nicht im Bild: Die Fersen wurden nicht geprüft, und die Tiefe ist etwas ungenauer." : "",
     ].filter(Boolean).join(" "),
@@ -214,6 +218,7 @@ export const EXERCISES = {
         fin(m.depth) && `Tiefe: ${m.depth >= 0 ? "unter parallel, gut" : `${Math.round(-m.depth * 100)} % über parallel`}`,
         fin(m.kneeMin) && `Min. Kniewinkel: ${deg(m.kneeMin)}`,
         view !== "front" && fin(m.trunk) && `Oberkörper-Vorlage: ${deg(m.trunk)}`,
+        fin(m.stance) && `Fußabstand: ${m.stance.toFixed(1).replace(".", ",")} Hüftbreiten${m.stance > SQUAT_T.wideStance ? " (breite Kniebeuge)" : ""}`,
         view !== "side" && fin(m.kneeRatio) && `Knie-/Fußbreite: ${Math.round(m.kneeRatio * 100)} % des Stands`,
         fin(m.descentSec) && `Absenken: ${m.descentSec.toFixed(1)} s · gesamt ${m.durationSec.toFixed(1)} s`,
       ];
@@ -328,6 +333,12 @@ Object.assign(SQUAT_ISSUES.knees_in, {
   seen: (m) => `Deine Knie standen in der Hocke nur noch ${pct(m.kneeRatio)} so weit auseinander wie im Stand. Sie sollten mindestens gleich weit bleiben.`,
   why: "Nach innen fallende Knie belasten Bänder und Meniskus und kosten Kraft.",
 });
+Object.assign(SQUAT_ISSUES.too_narrow, {
+  seen: (m) => fin(m.stance) && m.stance <= (m.kneeWidth ?? Infinity)
+    ? "Deine Füße standen enger als hüftbreit, deshalb waren auch die Knie zu nah beieinander."
+    : "Deine Knie waren in der Hocke enger als hüftbreit zusammen.",
+  why: "Mit engen Knien ist kein Platz für die Hüfte. Du kommst schlechter in die Tiefe und stehst wackliger.",
+});
 Object.assign(SQUAT_ISSUES.heels_up, {
   seen: (m) => `Deine Fersen hoben sich im tiefsten Punkt um ca. ${Math.max(1, Math.round(m.heelLift * 45))} cm vom Boden.`,
   why: "Ohne Fersenkontakt verlagert sich das Gewicht auf die Zehen – du wirst instabil und die Knie werden stärker belastet.",
@@ -373,6 +384,7 @@ fine(SQUAT_ISSUES, {
   forward_lean: (m) => `Dein Oberkörper war ${deg(m.trunk)} nach vorne geneigt, ideal sind höchstens 35°. Brust etwas aufrechter halten.`,
   hips_first: (m) => `Beim Hochkommen kippte dein Oberkörper um ${deg(m.hipsFirst)} weiter nach vorne, ideal sind höchstens 4°. Brust und Hüfte gleichzeitig heben.`,
   knees_in: (m) => `Deine Knie waren noch ${pct(m.kneeRatio)} so weit auseinander wie im Stand, ideal sind mindestens 97 %. Knie leicht nach außen drücken.`,
+  too_narrow: () => "Deine Knie waren nur knapp hüftbreit auseinander. Etwas breiter stehen, etwa schulterbreit.",
   heels_up: () => "Deine Fersen haben sich minimal bewegt. Das Gewicht auf dem ganzen Fuß lassen.",
   asymmetric: () => "Dein Becken war leicht schief. Das Gewicht gleichmäßig auf beide Beine verteilen.",
   too_fast: (m) => `Du hast dich in ${sec(m.descentSec)} abgesenkt, ideal ist mindestens 1 s. Etwas langsamer runtergehen.`,

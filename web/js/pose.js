@@ -208,7 +208,7 @@ export function drawPose(ctx, lm, { highlight = [], good = false } = {}) {
 
 /** Welche Gelenke bei welchem Fehler hervorgehoben werden. */
 export const ISSUE_JOINTS = {
-  knees_in: [25, 26],
+  knees_in: [25, 26], too_narrow: [25, 26, 27, 28],
   shallow: [23, 24, 25, 26],
   forward_lean: [11, 12, 23, 24],
   hips_first: [23, 24],

@@ -4,6 +4,7 @@
 // Aufruf im Browser: tests/test.html
 import { SquatAnalyzer } from "../js/squatAnalyzer.js";
 import { penalty } from "../js/scoring.js";
+import { isWideSquat } from "../js/exercises.js";
 
 const blank = () => Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, visibility: 0.99 }));
 
@@ -39,7 +40,8 @@ function sidePose(s, err) {
 /** Frontansicht. */
 function frontPose(s, err) {
   const lm = blank();
-  const thigh = 0.2, shin = 0.2, torso = 0.25, hw = 0.06, aw = 0.08;
+  const thigh = 0.2, shin = 0.2, torso = 0.25, hw = 0.06;
+  const aw = err.aw ?? 0.08; // halber Fußabstand
   const hipDrop = s * thigh * (err.shallow ? 0.65 : err.deep ? 1.6 : 1.15);
   // Perspektive: Knie kommen in der Hocke näher zur Kamera und wirken tiefer
   const kneeDrop = s * (err.deep ? 0.18 : 0.03);
@@ -284,6 +286,18 @@ function extraTests() {
     for (let r = 0; r < 5; r++) { for (let i = 0; i <= 30; i++) push(i / 30); for (let i = 30; i >= 0; i--) push(i / 30); for (let i = 0; i < 15; i++) push(0); }
     a.finalize();
     out.push({ name: "Fersen stark hoch, Zehen verdeckt: trotzdem zählen", ok: a.reps.length === 5, reps: a.reps.length, view: a.view, found: a.discardLog.map((x) => x.reason) });
+  }
+  // Tests vom 16.12.: normal kalibriert, danach die Füße breiter bzw. enger gestellt
+  for (const [name, aw, wide, expect] of [["breit (Hinweis, kein Fehler)", 0.2, true, ""], ["zu eng", 0.03, false, "too_narrow"], ["schulterbreit", 0.1, false, ""]]) {
+    const a = new SquatAnalyzer({ video: true });
+    let t = 0; const push = (s, w) => { a.update(frontPose(s, { aw: w }), t, 1); t += dt; };
+    for (let i = 0; i < 30; i++) push(0, 0.08);
+    for (let i = 0; i <= 15; i++) push(0, 0.08 + (aw - 0.08) * i / 15);
+    for (let r = 0; r < 3; r++) { for (let i = 0; i <= 40; i++) push(i / 40, aw); for (let i = 40; i >= 0; i--) push(i / 40, aw); for (let i = 0; i < 10; i++) push(0, aw); }
+    a.finalize?.();
+    const found = [...new Set(a.reps.flatMap((r) => r.issues.map((i) => i.key)))];
+    const same = found.join() === expect && a.reps.every((r) => (r.issues.length > 0) === (expect !== ""));
+    out.push({ name: `Front – Füße nach dem Kalibrieren ${name}`, ok: a.reps.length === 3 && same && isWideSquat(a.reps) === wide, reps: a.reps.length, view: a.view, found, metrics: a.reps[0]?.metrics });
   }
   // 7) Live (ohne Video-Modus) bleibt wie bisher: Bewegung vor der Kalibrierung zählt nicht
   {

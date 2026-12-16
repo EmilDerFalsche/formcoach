@@ -676,7 +676,7 @@ function finish() {
 /** Neutrale Namen für die Punktabzüge (auch kleine Abzüge unterhalb einer Fehlermeldung). */
 const POINT_LABEL = {
   shallow: "Tiefe", forward_lean: "Oberkörper", hips_first: "Hüfte beim Hochkommen", heels_up: "Fersen",
-  knees_in: "Kniestellung", asymmetric: "Symmetrie", too_fast: "Tempo",
+  knees_in: "Kniestellung", too_narrow: "Abstand der Knie", asymmetric: "Symmetrie", too_fast: "Tempo",
   hip_sag: "Hüfte (durchhängen)", hip_pike: "Hüfte (zu hoch)", no_lockout: "Arme oben", head_drop: "Kopf",
 };
 const scoreClass = (s) => (s >= 85 ? "good" : s >= 60 ? "mid" : "bad");

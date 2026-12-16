@@ -25,6 +25,12 @@ export const ISSUES = {
     cue: "Knie nach außen",
     tip: "Drück die Knie aktiv in Richtung der kleinen Zehen. Stell dir vor, du willst den Boden zwischen deinen Füßen auseinanderreißen. Ein Mini-Band über den Knien hilft beim Training.",
   },
+  too_narrow: {
+    title: "Knie zu eng zusammen",
+    detail: "Deine Knie und Füße stehen enger als hüftbreit.",
+    cue: "Breiter stehen",
+    tip: "Stell die Füße etwa schulterbreit hin, die Zehen zeigen leicht nach außen. Schieb die Knie beim Runtergehen in Richtung der Zehen.",
+  },
   heels_up: {
     title: "Fersen heben ab",
     detail: "Deine Fersen lösen sich vom Boden; das Gewicht ist zu weit vorne.",

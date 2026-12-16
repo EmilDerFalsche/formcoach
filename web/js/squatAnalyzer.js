@@ -13,7 +13,7 @@ const percentile = (arr, p) => {
   const s = [...arr].sort((a, b) => a - b);
   return s[Math.min(s.length - 1, Math.floor(p * s.length))];
 };
-const PRIORITY =["knees_in", "shallow", "forward_lean", "heels_up", "hips_first", "asymmetric", "too_fast"];
+const PRIORITY = ["knees_in", "too_narrow", "shallow", "forward_lean", "heels_up", "hips_first", "asymmetric", "too_fast"];
 
 // Schwellwerte an einer Stelle – leicht anpassbar.
 export const THRESHOLDS = {
@@ -29,12 +29,16 @@ export const THRESHOLDS = {
   forwardLean: { minor: 48, major: 58 },            // Grad Oberkörper vs. Senkrechte
   hipsFirst: 12,                                    // Grad zusätzliche Vorlage beim Hochkommen
   kneesIn: { minor: 0.88, major: 0.75 },            // Kniebreite/Fußbreite relativ zum Stand
+  // Von vorn: Abstand der Knie bzw. Füße in der Wdh., in Hüftbreiten (Abstand der Hüftgelenke im Stand). Anders als
+  // kneesIn unabhängig vom Fußabstand beim Kalibrieren, denn danach stellen sich viele noch einmal anders hin.
+  narrow: { minor: 1.0, major: 0.7 },
+  wideStance: 2.8,                                  // Füße weiter auseinander -> Hinweis "breite Kniebeuge" (kein Fehler)
   heelsUp: { minor: 0.06, major: 0.1 },             // Fersenhub relativ zur Schienbeinlänge
   asymTilt: { minor: 0.18, major: 0.28 },           // Beckenschiefstand (Höhendifferenz / Hüftbreite)
   asymShift: 0.25,                                  // seitliche Verschiebung relativ zur Fußbreite
   tooFastSec: 0.5,
   // Idealwerte für die stufenlose Punktzahl (0 Abzug). Bis zur Fehlergrenze steigt der Abzug auf 12, bis "schwer" auf 25.
-  ideal: { depth: 0.15, trunk: 35, hipsFirst: 4, hipsFirstMajor: 20, kneeRatio: 0.97, hipTilt: 0.08, heelLift: 0.02, descentSec: 1.0, descentMajor: 0.3 },
+  ideal: { depth: 0.15, trunk: 35, hipsFirst: 4, hipsFirstMajor: 20, kneeRatio: 0.97, narrow: 1.25, hipTilt: 0.08, heelLift: 0.02, descentSec: 1.0, descentMajor: 0.3 },
   // Start/Stopp-Geste und Plausibilität
   gestureHoldMs: 800,     // Hand so lange über dem Kopf halten
   calibFrames: 25,        // ~1 s ruhig stehen
@@ -506,8 +510,12 @@ export class SquatAnalyzer {
     const heelLiftS = (b.heelToeS - (f.S.heel.y - f.S.foot.y)) / b.shin;
     const heelLiftLR = ((b.heelToeL - f.heelToeL) + (b.heelToeR - f.heelToeR)) / 2 / b.shin;
     const y = this._ys(f);
+    // Breiten nur von vorn und nur, wenn man nicht gerade weggedreht ist
+    const facing = b.view === "front" && Math.abs(f.lh.x - f.rh.x) > 0.6 * b.hipWidth;
     return {
       t, d,
+      stance: facing && b.feetBoth && f.feetBoth ? f.ankleDist / b.hipWidth : null,
+      kneeWidth: facing ? f.kneeDist / b.hipWidth : null,
       depthRel: (y.hipY - y.kneeY) / b.thigh, // 0 = parallel, >0 = tiefer
       trunk: f.trunkFromVertical,
       knee: b.feet ? y.knee : null, // Kniewinkel braucht den Knöchel
@@ -554,6 +562,8 @@ export class SquatAnalyzer {
       kneeMin,
       // 20. Perzentil statt Minimum: einzelne Ausreißer-Frames von MediaPipe ignorieren
       kneeRatio: percentile(deep.map((x) => x.kneeRatio).filter((v) => v != null), 0.2),
+      stance: median(deep.map((x) => x.stance).filter((v) => v != null)),       // Fußabstand in Hüftbreiten
+      kneeWidth: median(deep.map((x) => x.kneeWidth).filter((v) => v != null)), // Knieabstand in Hüftbreiten
       heelLift: median(bottom.map((x) => x.heelLift).filter((v) => v != null)), // NaN, wenn die Füße nicht im Bild waren
       hipTilt: median(bottom.map((x) => x.hipTilt)),
       hipShift: median(bottom.map((x) => x.hipShift)),
@@ -582,6 +592,11 @@ export class SquatAnalyzer {
       if (m.kneeRatio < T.kneesIn.major) add("knees_in", "major", m.kneeRatio);
       else if (m.kneeRatio < T.kneesIn.minor) add("knees_in", "minor", m.kneeRatio);
     }
+    // Knie oder Füße zu eng zusammen. Fallen die Knie schon nach innen, wird das nicht doppelt gemeldet.
+    const widths = [m.stance, m.kneeWidth].filter(Number.isFinite);
+    const width = widths.length && !issues.some((i) => i.key === "knees_in") ? Math.min(...widths) : NaN;
+    if (width < T.narrow.major) add("too_narrow", "major", width);
+    else if (width < T.narrow.minor) add("too_narrow", "minor", width);
     // Asymmetrie nur, wenn beide Hüften im Stand sichtbar nebeneinander lagen
     // (Hüftbreite mind. 40 % der Fußbreite) – sonst ist der Wert reines Rauschen.
     const hipsVisibleApart = this.base.hipWidth > 0.4 * Math.max(this.base.feetBoth ? this.base.ankleDist : this.base.kneeDist, 0.05);
@@ -608,6 +623,7 @@ export class SquatAnalyzer {
       part("heels_up", m.heelLift, { ideal: I.heelLift, minor: T.heelsUp.minor, major: T.heelsUp.major });
     }
     if (frontLike && !Number.isNaN(m.kneeRatio)) part("knees_in", m.kneeRatio, { ideal: I.kneeRatio, minor: T.kneesIn.minor, major: T.kneesIn.major });
+    part("too_narrow", width, { ideal: I.narrow, minor: T.narrow.minor, major: T.narrow.major });
     if (frontLike && hipsVisibleApart) {
       const p = penalty(m.hipTilt, { ideal: I.hipTilt, minor: T.asymTilt.minor, major: T.asymTilt.major });
       parts.push({ key: "asymmetric", minus: Math.abs(m.hipShift) > T.asymShift ? Math.max(p, MINOR_PTS) : p });
@@ -636,6 +652,7 @@ export class SquatAnalyzer {
     const frames = fr.map((x) => ({
       t: Math.round(x.t), d: r3(x.d), depthRel: r3(x.depthRel), knee: x.knee == null ? null : r3(x.knee), trunk: r3(x.trunk),
       kneeRatio: x.kneeRatio == null ? null : r3(x.kneeRatio), heelLift: x.heelLift == null ? null : r3(x.heelLift), hipTilt: r3(x.hipTilt),
+      stance: x.stance == null ? null : r3(x.stance), kneeWidth: x.kneeWidth == null ? null : r3(x.kneeWidth),
       feetMove: x.feetMove == null ? null : r3(x.feetMove), swr: x.swr == null ? null : r3(x.swr),
     }));
     const depthParts = { kneeVsHip: r3(kneeVsHip), hipDrop: r3(hipDrop), byKnee: knees.length ? r3(byKnee) : null };
