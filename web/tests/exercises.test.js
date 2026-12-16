@@ -85,7 +85,7 @@ function frontPose(elbowDeg, { width = 0.5, flare = 45, jitter = 0, standing = f
 }
 /** @param o.low tiefster Ellbogenwinkel, o.hold Bilder in der Startposition, o.top Bilder oben zwischen den Wdh., o.lost Bilder ohne Person am tiefsten Punkt */
 function runFront(o = {}) {
-  const { reps = 5, low = 75, hold = 20, top = 8, tops = [], lows = [], down = 25, lost = 0, video = true, before = [] } = o;
+  const { reps = 5, low = 75, hold = 20, top = 8, tops = [], lows = [], down = 25, lost = 0, video = true, before = [], endAt = null } = o;
   const a = new PushupAnalyzer({ video });
   let t = 0; const push = (lm) => { a.update(lm, t, 0.5625); t += 1000 / 30; };
   const P = (deg) => frontPose(deg, o).map((q) => ({ ...q, x: 0.5 + (q.x - 0.5) / 0.5625 }));
@@ -98,6 +98,8 @@ function runFront(o = {}) {
     for (let i = down - 1; i >= 0; i--) push(i > down - lost ? null : P(at(i, to)));
     for (let i = 0; i < top; i++) push(P(to));
   }
+  // Video endet mit gebeugten Armen
+  if (endAt != null) for (let i = 1; i <= 25; i++) push(P(172 - (172 - endAt) * (0.5 - 0.5 * Math.cos((Math.PI * i) / 25))));
   a.finalize();
   return a;
 }
@@ -253,6 +255,11 @@ export function runExerciseTests() {
   }
 
   // ---------- Liegestütz von vorn (Test vom 16.12.: Video von vorn, keine Wiederholung erkannt) ----------
+  // Test vom 16.12.: Beim Aufstehen am Ende beugten sich die Arme ein Stück, die App meldete eine abgeschnittene Wiederholung
+  for (const [name, endAt, want] of [["Aufstehen am Videoende: kein Hinweis", 115, false], ["Video endet unten: Hinweis", 75, true]]) {
+    const a = runFront({ reps: 3, endAt });
+    out.push({ name: `Liegestütz von vorn – ${name}`, ok: a.reps.length === 3 && a.unfinishedRep === want, reps: a.reps.length, view: a.view, found: [`unfertig=${a.unfinishedRep}`] });
+  }
   const front = (name, o, check) => { const a = runFront(o); out.push({ name: `Liegestütz von vorn – ${name}`, ok: check(a), reps: a.reps.length, view: a.view, found: [...sorted(keys(a)), `unten ${a.reps.map((r) => Math.round(r.metrics.minElbow)).join("/")}°`], metrics: a.reps[0]?.metrics ?? a.setupLog.at(-1) }); };
   const clean5 = (a) => a.reps.length === 5 && a.view === "front" && !keys(a).length;
   const near = (a, deg) => a.reps.every((r) => Math.abs(r.metrics.minElbow - deg) <= 8);

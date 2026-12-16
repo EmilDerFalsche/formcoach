@@ -313,7 +313,12 @@ export class PushupAnalyzer {
     this.state = "up";
     if (done.frames.length < 4) return;
     // Beim Hochkommen abgeschnitten: zählen. Unten abgeschnitten: nicht zählen, aber erwähnen.
-    if (last.elbow < done.minElbow + 20) { this.unfinishedRep = true; return; }
+    // Nur erwähnen, wenn es wirklich eine Wiederholung war: Beim Aufstehen beugt man die Arme auch ein Stück.
+    if (last.elbow < done.minElbow + 20) {
+      const usual = this.reps.map((r) => r.metrics.minElbow).filter(Number.isFinite);
+      this.unfinishedRep = done.minElbow < Math.max(PUSHUP_T.depth.minor, usual.length ? median(usual) + 15 : 0);
+      return;
+    }
     this._finishRep(done, last.t);
   }
 
