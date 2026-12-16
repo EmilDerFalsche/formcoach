@@ -84,17 +84,18 @@ function frontPose(elbowDeg, { width = 0.5, flare = 45, jitter = 0, standing = f
 }
 /** @param o.low tiefster Ellbogenwinkel, o.hold Bilder in der Startposition, o.top Bilder oben zwischen den Wdh., o.lost Bilder ohne Person am tiefsten Punkt */
 function runFront(o = {}) {
-  const { reps = 5, low = 75, hold = 20, top = 8, down = 25, lost = 0, video = true, before = [] } = o;
+  const { reps = 5, low = 75, hold = 20, top = 8, tops = [], lows = [], down = 25, lost = 0, video = true, before = [] } = o;
   const a = new PushupAnalyzer({ video });
   let t = 0; const push = (lm) => { a.update(lm, t, 0.5625); t += 1000 / 30; };
   const P = (deg) => frontPose(deg, o).map((q) => ({ ...q, x: 0.5 + (q.x - 0.5) / 0.5625 }));
   before.forEach((b) => push(b && frontPose(172, { ...o, ...b }).map((q) => ({ ...q, x: 0.5 + (q.x - 0.5) / 0.5625 }))));
   for (let i = 0; i < hold; i++) push(P(172));
   for (let r = 0; r < reps; r++) {
-    const at = (i) => 172 - (172 - low) * (0.5 - 0.5 * Math.cos((Math.PI * i) / down));
-    for (let i = 1; i <= down; i++) push(i > down - lost ? null : P(at(i)));
-    for (let i = down - 1; i >= 0; i--) push(i > down - lost ? null : P(at(i)));
-    for (let i = 0; i < top; i++) push(P(172));
+    const from = tops[r - 1] ?? 172, to = tops[r] ?? 172;
+    const at = (i, hi) => hi - (hi - (lows[r] ?? low)) * (0.5 - 0.5 * Math.cos((Math.PI * i) / down));
+    for (let i = 1; i <= down; i++) push(i > down - lost ? null : P(at(i, from)));
+    for (let i = down - 1; i >= 0; i--) push(i > down - lost ? null : P(at(i, to)));
+    for (let i = 0; i < top; i++) push(P(to));
   }
   a.finalize();
   return a;
@@ -258,6 +259,10 @@ export function runExerciseTests() {
   front("live", { video: false }, clean5);
   front("zu wenig Tiefe", { low: 118 }, (a) => a.reps.length === 5 && same(keys(a), ["shallow"]));
   front("zu schnell", { down: 8 }, (a) => a.reps.length === 5 && same(keys(a), ["too_fast"]));
+  // Test vom 16.12.: Arme ab der 3. Wdh. oben nicht mehr gestreckt. Drei Wdh. fehlten, und das Absenken wurde mit bis zu 4,9 s gemessen.
+  front("Arme oben nicht gestreckt", { low: 45, reps: 7, tops: [172, 172, 138, 130, 134, 105, 172] }, (a) => a.reps.length === 7 && same(keys(a), ["no_lockout"])
+    && a.reps.map((r) => r.issues.length).join("") === "0001111" && a.reps.every((r) => r.metrics.descentSec < 1.2));
+  front("kurzes Nachgeben beim Hochdrücken zählt nicht doppelt", { low: 45, reps: 4, tops: [90, 172, 90, 172], lows: [45, 72, 45, 72] }, (a) => a.reps.length === 2);
   front("Video ohne Pause am Anfang", { hold: 2, top: 1 }, (a) => a.reps.length === 5 && a.view === "front");
   front("Person unten kurz verloren", { lost: 6 }, (a) => a.reps.length === 5 && !keys(a).includes("shallow") && a.reps.every((r) => r.metrics.minElbow == null));
   front("vorher im Stand vor der Kamera", { before: Array.from({ length: 60 }, () => ({ standing: true, shift: 0.3 })) }, clean5);

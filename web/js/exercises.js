@@ -227,14 +227,14 @@ export const EXERCISES = {
     chart: { line: "Ellbogenbeugung", ref: 1, refLabel: "Ellbogen 90°", max: 1.3 },
     howto: [
       ["i-phone", "Handy auf Bodenhöhe", "1,5–2,5 m Abstand, auf den Boden gestellt. Seitlich am besten Kopf bis Füße im Bild, von vorn beide Arme und Hände."],
-      ["i-eye", "Perspektive wählen", "<em>Seitlich (empfohlen):</em> Tiefe, Körperlinie, Kopf, Arme, Tempo. <em>Von vorn:</em> nur Tiefe und Tempo."],
+      ["i-eye", "Perspektive wählen", "<em>Seitlich (empfohlen):</em> Tiefe, Körperlinie, Kopf, Arme, Tempo. <em>Von vorn:</em> nur Tiefe, Strecken der Arme und Tempo."],
       ["i-target", "Start & Pause", "Hand heben, dann in die Liegestütz-Position. Zum Beenden aufstehen und Hand heben."],
     ],
     startHint: "Kurz halten, dann in die Liegestütz-Position gehen, am besten seitlich zur Kamera.",
     stopHint: "Aufstehen + Hand heben = Satz beenden",
     voice: { intro: "Heb eine Hand über den Kopf, um zu starten. Dann in die Liegestütz-Position.", ready: "Position erkannt. Los geht's!", afterStart: "Geh in die Liegestütz-Position." },
     viewNote: (v, reps = []) => v === "front"
-      ? "Aufnahme von vorn: Bewertet wurden nur Tiefe und Tempo. Ob die Hüfte durchhängt oder der Kopf hängt, sieht man nur von der Seite."
+      ? "Aufnahme von vorn: Bewertet wurden nur Tiefe, Strecken der Arme und Tempo. Ob die Hüfte durchhängt oder der Kopf hängt, sieht man nur von der Seite."
         + (reps.some((r) => r.metrics?.minElbow == null) ? " Bei manchen Wiederholungen war der tiefste Punkt nicht erkennbar, dort wurde die Tiefe nicht bewertet." : "")
       : "Liegestütze werden von der Seite bewertet: Tiefe, Körperlinie, Kopfhaltung und Strecken der Arme."
       + (reps.some((r) => r.noFeet) ? " Die Füße waren nicht im Bild: Die Körperlinie wurde von der Schulter bis zum Knie gemessen." : ""),
@@ -381,7 +381,7 @@ fine(PUSHUP_ISSUES, {
   shallow: (m) => `Deine Ellbogen beugten sich bis ${deg(m.minElbow)}, ideal sind 85° oder weniger. Noch ein kleines Stück tiefer gehen.`,
   hip_sag: () => "Deine Hüfte lag etwas unter der Linie von der Schulter zum Fuß. Bauch und Po noch mehr anspannen.",
   hip_pike: () => "Deine Hüfte lag etwas über der Linie von der Schulter zum Fuß. Die Hüfte minimal tiefer halten.",
-  no_lockout: (m) => `Oben waren deine Arme auf ${deg(m.topElbow)} gestreckt, ideal sind mindestens 168°. Oben ganz durchstrecken.`,
+  no_lockout: (m) => `Oben waren deine Arme auf ${deg(m.topElbow)} gestreckt, ideal sind mindestens ${m.hipDev == null ? 160 : 168}°. Oben ganz durchstrecken.`,
   head_drop: () => "Dein Kopf war etwas unter der Körperlinie. Den Nacken lang lassen und leicht nach vorne schauen.",
   too_fast: (m) => `Du hast dich in ${sec(m.descentSec)} abgesenkt, ideal sind mindestens 0,8 s. Etwas langsamer runtergehen.`,
 });
