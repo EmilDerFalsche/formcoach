@@ -192,6 +192,9 @@ const STROKE_UNIT = { one: "Schlag", many: "Schläge", dat: "Schlag", datMany: "
 /** Breite Kniebeuge (Sumo): bei mehr als der Hälfte der Wiederholungen standen die Füße deutlich weiter als schulterbreit. */
 export const isWideSquat = (reps) => reps.filter((r) => r.metrics?.stance > SQUAT_T.wideStance).length > reps.length / 2;
 
+/** Sehr tiefe Kniebeuge: nur von der Seite, dort ist die Hüfte direkt mit dem Knie vergleichbar. */
+export const isDeepSquat = (reps) => reps.filter((r) => r.view === "side" && r.metrics?.depth > SQUAT_T.veryDeep).length > reps.length / 2;
+
 const START_HINT_STAND = "Kurz halten, um zu starten. Danach ruhig hinstellen – seitlich oder frontal.";
 
 export const EXERCISES = {
@@ -211,13 +214,14 @@ export const EXERCISES = {
     voice: { intro: "Stell dich hin und heb eine Hand über den Kopf, um zu starten.", ready: "Los geht's! Zum Beenden Hand heben.", afterStart: "Satz startet. Stell dich ruhig hin." },
     viewNote: (v, reps = []) => [
       isWideSquat(reps) ? "Das war eher eine breite Kniebeuge (Sumo-Kniebeuge) als eine normale: Deine Füße standen deutlich weiter als schulterbreit auseinander. Das ist kein Fehler und kostet keine Punkte, es trainiert nur die Innenseite der Oberschenkel stärker." : "",
+      isDeepSquat(reps) ? "Du bist sehr tief gegangen, tiefer als nötig. Es reicht, wenn die Hüfte knapp unter Kniehöhe ist. Das kostet keine Punkte, solange die Fersen am Boden bleiben. Achte darauf, dass dein Rücken unten gerade bleibt, das kann die App nicht messen." : "",
       v === "side" ? "Seitliche Aufnahme: Knie-nach-innen und Asymmetrie wurden nicht geprüft." : v === "front" ? "Frontale Aufnahme: Oberkörper-Vorlage und Fersen wurden nicht geprüft." : "",
       reps.some((r) => r.noFeet) ? "Die Füße waren nicht im Bild: Die Fersen wurden nicht geprüft, und die Tiefe ist etwas ungenauer." : "",
     ].filter(Boolean).join(" "),
     metricLines: (r, view) => {
       const m = r.metrics;
       return [
-        fin(m.depth) && `Tiefe: ${m.depth >= 0 ? "unter parallel, gut" : `${Math.round(-m.depth * 100)} % über parallel`}`,
+        fin(m.depth) && `Tiefe: ${m.depth > SQUAT_T.veryDeep && view === "side" ? "weit unter parallel, tiefer als nötig" : m.depth >= 0 ? "unter parallel, gut" : `${Math.round(-m.depth * 100)} % über parallel`}`,
         fin(m.kneeMin) && `Min. Kniewinkel: ${deg(m.kneeMin)}`,
         view !== "front" && fin(m.trunk) && `Oberkörper-Vorlage: ${deg(m.trunk)}`,
         fin(m.stance) && `Fußabstand: ${m.stance.toFixed(1).replace(".", ",")} Hüftbreiten${m.stance > SQUAT_T.wideStance ? " (breite Kniebeuge)" : ""}`,

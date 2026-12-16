@@ -33,12 +33,14 @@ export const THRESHOLDS = {
   // kneesIn unabhängig vom Fußabstand beim Kalibrieren, denn danach stellen sich viele noch einmal anders hin.
   narrow: { minor: 1.0, major: 0.7 },
   wideStance: 2.8,                                  // Füße weiter auseinander -> Hinweis "breite Kniebeuge" (kein Fehler)
-  heelsUp: { minor: 0.06, major: 0.1 },             // Fersenhub relativ zur Schienbeinlänge
+  // Fersenhub relativ zur Schienbeinlänge. Schon im Stand schwankt der Messwert um etwa 0,05 (Live-Test vom 16.12.)
+  heelsUp: { minor: 0.09, major: 0.14 },
+  veryDeep: 0.3,                                    // Hüfte so weit unter dem Knie -> Hinweis "sehr tief" (kein Fehler)
   asymTilt: { minor: 0.18, major: 0.28 },           // Beckenschiefstand (Höhendifferenz / Hüftbreite)
   asymShift: 0.25,                                  // seitliche Verschiebung relativ zur Fußbreite
   tooFastSec: 0.5,
   // Idealwerte für die stufenlose Punktzahl (0 Abzug). Bis zur Fehlergrenze steigt der Abzug auf 12, bis "schwer" auf 25.
-  ideal: { depth: 0.15, trunk: 35, hipsFirst: 4, hipsFirstMajor: 20, kneeRatio: 0.97, narrow: 1.25, hipTilt: 0.08, heelLift: 0.02, descentSec: 1.0, descentMajor: 0.3 },
+  ideal: { depth: 0.15, trunk: 35, hipsFirst: 4, hipsFirstMajor: 20, kneeRatio: 0.97, narrow: 1.25, hipTilt: 0.08, heelLift: 0.05, descentSec: 1.0, descentMajor: 0.3 },
   // Start/Stopp-Geste und Plausibilität
   gestureHoldMs: 800,     // Hand so lange über dem Kopf halten
   calibFrames: 25,        // ~1 s ruhig stehen

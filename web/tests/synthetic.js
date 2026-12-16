@@ -4,7 +4,7 @@
 // Aufruf im Browser: tests/test.html
 import { SquatAnalyzer } from "../js/squatAnalyzer.js";
 import { penalty } from "../js/scoring.js";
-import { isWideSquat } from "../js/exercises.js";
+import { isWideSquat, isDeepSquat } from "../js/exercises.js";
 
 const blank = () => Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, visibility: 0.99 }));
 
@@ -25,7 +25,7 @@ function sidePose(s, err) {
   const trunkDeg = (err.lean ? 62 : 35) * s + (err.hipsFirst && s > 0.5 && err._ascent ? 20 : 0);
   const tA = (trunkDeg * Math.PI) / 180;
   const sh = { x: hip.x + torso * Math.sin(tA), y: hip.y - torso * Math.cos(tA) };
-  const heelLift = err.heels ? 0.03 * s : err.tiptoe ? 0.1 * s : 0;
+  const heelLift = err.heels ? 0.03 * s : err.heelNoise ? 0.015 * s : err.tiptoe ? 0.1 * s : 0;
   const heel = { x: ankle.x - 0.04, y: 0.87 - heelLift }, foot = { x: ankle.x + 0.08, y: 0.87 };
   // Realistische MediaPipe-Fehler: Hüft-Landmarke in tiefer Hocke zu hoch
   const hipShown = err.hipHigh ? { x: hip.x, y: hip.y - 0.35 * thigh * s * s } : hip;
@@ -305,6 +305,12 @@ function extraTests() {
     const same = found.join() === expect && a.reps.every((r) => (r.issues.length > 0) === (expect !== ""));
     out.push({ name: `Front – Füße nach dem Kalibrieren ${name}`, ok: a.reps.length === 3 && same && isWideSquat(a.reps) === wide, reps: a.reps.length, view: a.view, found, metrics: a.reps[0]?.metrics });
   }
+  // Sehr tief: nur ein Hinweis, kein Fehler und kein Punktabzug für die Tiefe
+  {
+    const deep = runSet(sidePose, { deep: true }).reps, normal = runSet(sidePose, {}).reps;
+    const ok = isDeepSquat(deep) && !isDeepSquat(normal) && deep.every((r) => !r.issues.length && !r.points.some((p) => p.key === "shallow"));
+    out.push({ name: "Seite – sehr tief gibt nur einen Hinweis", ok, reps: deep.length, view: "side", found: [], metrics: deep[0]?.metrics });
+  }
   // 7) Live (ohne Video-Modus) bleibt wie bisher: Bewegung vor der Kalibrierung zählt nicht
   {
     const a = new SquatAnalyzer();
@@ -328,6 +334,7 @@ export function runTests() {
     // Live-Test vom 16.12.: Fersen am Boden, aber der Wert sprang zwischen beiden Füßen hin und her
     { name: "Seite – besser sichtbares Bein wechselt, Fersen am Boden", fn: sidePose, err: { flip: true }, expect: [], view: "side" },
     { name: "Seite – besser sichtbares Bein wechselt, Fersen hoch", fn: sidePose, err: { flip: true, heels: true }, expect: ["heels_up"], view: "side" },
+    { name: "Seite – Fersenwert schwankt leicht, Fersen am Boden", fn: sidePose, err: { heelNoise: true }, expect: [], view: "side" },
     { name: "Seite – Hüfte zuerst", fn: sidePose, err: { hipsFirst: true }, expect: ["hips_first"], view: "side" },
     // Test vom 10.12. (3. Video): Fersen deutlich hoch, Knöchel wandert mit – trotzdem zählen
     { name: "Seite – tief auf Zehenspitzen (Knöchel wandert)", fn: sidePose, err: { tiptoe: true, deep: true }, expect: ["heels_up"], view: "side" },
