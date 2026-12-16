@@ -1,6 +1,9 @@
 // Synthetische Tests für Liegestütz- und Tennis-Analyse.
 import { PushupAnalyzer } from "../js/pushupAnalyzer.js";
 import { TennisAnalyzer } from "../js/tennisAnalyzer.js";
+import { scoreFrom } from "../js/scoring.js";
+import { summarize } from "../js/feedback.js";
+import { EXERCISES } from "../js/exercises.js";
 
 const IDX = { nose: 0, lear: 7, rear: 8, lsh: 11, rsh: 12, lel: 13, rel: 14, lwr: 15, rwr: 16, lhip: 23, rhip: 24, lkn: 25, rkn: 26, lank: 27, rank: 28, lheel: 29, rheel: 30, lfoot: 31, rfoot: 32 };
 const toLm = (pts, vis = {}) => {
@@ -50,6 +53,51 @@ function runPushups(o, reps = 3, { gestures = false } = {}) {
   }
   if (gestures) { for (let i = 0; i < 25; i++) push(standing(false)); for (let i = 0; i < 35; i++) push(standing(true)); }
   return { a, finished };
+}
+
+/**
+ * Liegestütz von vorn, räumlich gerechnet: Kamera 2 m vor den Händen, 25 cm über dem Boden. Der Ellbogenwinkel wird
+ * vorgegeben, die Ellbogen zeigen je nach flare nach hinten (0) oder zur Seite (90). Beine wie beim echten Modell
+ * kaum sichtbar.
+ */
+function frontPose(elbowDeg, { width = 0.5, flare = 45, jitter = 0, standing = false, shift = 0 } = {}) {
+  const A = 0.29, B = 0.27, SW = 0.36, rnd = () => (Math.random() - 0.5) * 2 * jitter;
+  const c = Math.sqrt(A * A + B * B - 2 * A * B * Math.cos((elbowDeg * Math.PI) / 180));
+  const dx = width / 2 - SW / 2, z = Math.sqrt(c * c - dx * dx);
+  const proj = ([x, y, h]) => { const d = 2 + y; return [0.5 + (x + shift) / d + rnd(), 0.6 - (h - 0.25) / d + rnd()]; };
+  const arm = (s) => {
+    const sh = [s * SW / 2, 0, z], wr = [s * width / 2, 0, 0];
+    const k = (A * A - B * B + c * c) / (2 * c), r = Math.sqrt(Math.max(0, A * A - k * k));
+    const u = [(wr[0] - sh[0]) / c, 0, (wr[2] - sh[2]) / c];
+    let n = [s * Math.sin((flare * Math.PI) / 180), Math.cos((flare * Math.PI) / 180), 0];
+    const dot = n[0] * u[0] + n[2] * u[2];
+    n = [n[0] - dot * u[0], n[1], n[2] - dot * u[2]];
+    const l = Math.hypot(...n);
+    return { sh, wr, el: sh.map((v, i) => v + u[i] * k + (n[i] / l) * r) };
+  };
+  const L = arm(1), R = arm(-1);
+  const p = { nose: proj([0, -0.15, z + 0.02]), lear: proj([0.07, -0.1, z + 0.04]), rear: proj([-0.07, -0.1, z + 0.04]), lsh: proj(L.sh), rsh: proj(R.sh), lel: proj(L.el), rel: proj(R.el), lwr: proj(L.wr), rwr: proj(R.wr) };
+  const leg = (s) => (standing ? [[s * 0.1, 0, z - 0.5], [s * 0.1, 0, z - 0.95], [s * 0.1, 0, z - 1.35]] : [[s * 0.1, 0.5, z * 0.8], [s * 0.1, 0.95, z * 0.45], [s * 0.1, 1.3, 0.08]]);
+  for (const [k, s] of [["l", 1], ["r", -1]]) { const [h, kn, an] = leg(s); Object.assign(p, { [k + "hip"]: proj(h), [k + "kn"]: proj(kn), [k + "ank"]: proj(an), [k + "heel"]: proj(an), [k + "foot"]: proj(an) }); }
+  const v = standing ? 0.95 : 0.08;
+  return toLm(p, { lkn: v, rkn: v, lank: v, rank: v, lheel: v, rheel: v, lfoot: v, rfoot: v });
+}
+/** @param o.low tiefster Ellbogenwinkel, o.hold Bilder in der Startposition, o.top Bilder oben zwischen den Wdh., o.lost Bilder ohne Person am tiefsten Punkt */
+function runFront(o = {}) {
+  const { reps = 5, low = 75, hold = 20, top = 8, down = 25, lost = 0, video = true, before = [] } = o;
+  const a = new PushupAnalyzer({ video });
+  let t = 0; const push = (lm) => { a.update(lm, t, 0.5625); t += 1000 / 30; };
+  const P = (deg) => frontPose(deg, o).map((q) => ({ ...q, x: 0.5 + (q.x - 0.5) / 0.5625 }));
+  before.forEach((b) => push(b && frontPose(172, { ...o, ...b }).map((q) => ({ ...q, x: 0.5 + (q.x - 0.5) / 0.5625 }))));
+  for (let i = 0; i < hold; i++) push(P(172));
+  for (let r = 0; r < reps; r++) {
+    const at = (i) => 172 - (172 - low) * (0.5 - 0.5 * Math.cos((Math.PI * i) / down));
+    for (let i = 1; i <= down; i++) push(i > down - lost ? null : P(at(i)));
+    for (let i = down - 1; i >= 0; i--) push(i > down - lost ? null : P(at(i)));
+    for (let i = 0; i < top; i++) push(P(172));
+  }
+  a.finalize();
+  return a;
 }
 
 // ---------- Tennis ----------
@@ -197,6 +245,33 @@ export function runExerciseTests() {
   {
     const { a, finished } = runPushups({}, 2, { gestures: true });
     out.push({ name: "Liegestütz – Handzeichen Start, Aufstehen + Hand = Stopp", ok: a.reps.length === 2 && finished, reps: a.reps.length, view: a.view, found: [`finished=${finished}`, `state=${a.state}`] });
+  }
+
+  // ---------- Liegestütz von vorn (Test vom 16.12.: Video von vorn, keine Wiederholung erkannt) ----------
+  const front = (name, o, check) => { const a = runFront(o); out.push({ name: `Liegestütz von vorn – ${name}`, ok: check(a), reps: a.reps.length, view: a.view, found: [...sorted(keys(a)), `unten ${a.reps.map((r) => Math.round(r.metrics.minElbow)).join("/")}°`], metrics: a.reps[0]?.metrics ?? a.setupLog.at(-1) }); };
+  const clean5 = (a) => a.reps.length === 5 && a.view === "front" && !keys(a).length;
+  const near = (a, deg) => a.reps.every((r) => Math.abs(r.metrics.minElbow - deg) <= 8);
+  front("sauber", {}, (a) => clean5(a) && near(a, 75));
+  front("Ellbogen zur Seite, Hände breit", { flare: 85, width: 0.75 }, (a) => clean5(a) && near(a, 75));
+  front("Ellbogen nach hinten, Hände eng", { flare: 5, width: 0.4 }, (a) => clean5(a) && near(a, 75));
+  front("zittrige Messpunkte", { jitter: 0.004 }, clean5);
+  front("live", { video: false }, clean5);
+  front("zu wenig Tiefe", { low: 118 }, (a) => a.reps.length === 5 && same(keys(a), ["shallow"]));
+  front("zu schnell", { down: 8 }, (a) => a.reps.length === 5 && same(keys(a), ["too_fast"]));
+  front("Video ohne Pause am Anfang", { hold: 2, top: 1 }, (a) => a.reps.length === 5 && a.view === "front");
+  front("Person unten kurz verloren", { lost: 6 }, (a) => a.reps.length === 5 && !keys(a).includes("shallow") && a.reps.every((r) => r.metrics.minElbow == null));
+  front("vorher im Stand vor der Kamera", { before: Array.from({ length: 60 }, () => ({ standing: true, shift: 0.3 })) }, clean5);
+  {
+    const a = runFront({ reps: 0, hold: 0, before: Array.from({ length: 90 }, () => ({ standing: true })) });
+    out.push({ name: "Stehen mit hängenden Armen ist keine Liegestütz-Startposition", ok: !a.base && !a.reps.length && a.setupLog.length > 5, reps: 0, view: a.view, found: [a.state] });
+  }
+  // ---------- Punkte (Test vom 16.12.: fehlerfreie Liegestütze bekamen nur 81–93 Punkte) ----------
+  {
+    const many = scoreFrom([4.9, 4.9, 4.9, 4.9].map((minus, i) => ({ key: `k${i}`, minus }))), one = scoreFrom([{ key: "a", minus: 12 }, { key: "b", minus: 4 }]);
+    out.push({ name: "Punkte: ohne Fehler immer mindestens 90", ok: many.score === 90 && one.score === 84, reps: 0, view: "-", found: [many.score, one.score] });
+    const mk = (points, issues = []) => ({ score: 95, issues, points, metrics: { descentSec: 0.6, hipDev: 0.03 } });
+    const s1 = summarize([mk([{ key: "too_fast", minus: 3 }])], EXERCISES.pushup.issues), s2 = summarize([mk([{ key: "too_fast", minus: 14 }], [{ key: "too_fast", severity: "minor" }])], EXERCISES.pushup.issues);
+    out.push({ name: "Feinschliff: Abzug ohne Fehler wird erklärt, echter Fehler nicht doppelt", ok: s1.polish.length === 1 && s1.polish[0].text.includes("0,6 s") && !s2.polish.length && s2.ranked.length === 1, reps: 0, view: "-", found: [s1.polish[0]?.text] });
   }
 
   const tennisCases = [

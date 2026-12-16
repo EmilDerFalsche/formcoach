@@ -94,10 +94,20 @@ export function summarize(reps, issues = ISSUES, unit = { one: "Wiederholung", m
     key: k, ...issues[k],
     reps: reps.filter((r) => r.issues.some((i) => i.key === k)).length,
   }));
+  // Feinschliff: kleine Abzüge ohne Fehlermeldung. Sonst stünde da "kein Fehler", aber trotzdem keine 100 Punkte.
+  const small = {};
+  reps.forEach((r) => (Array.isArray(r.points) ? r.points : []).forEach((p) => { if (!counts[p.key] && issues[p.key]) (small[p.key] ??= []).push({ minus: p.minus, m: r.metrics ?? {} }); }));
+  const polish = Object.entries(small).map(([key, list]) => {
+    const keys = [...new Set(list.flatMap((x) => Object.keys(x.m)))];
+    const mean = Object.fromEntries(keys.map((k) => { const v = list.map((x) => x.m[k]).filter(Number.isFinite); return [k, v.length ? v.reduce((a, b) => a + b, 0) / v.length : NaN]; }));
+    let text = issues[key].tip;
+    try { text = issues[key].fine?.(mean) ?? text; } catch { /* alter Eintrag ohne Messwerte */ }
+    return { key, minus: list.reduce((s, x) => s + x.minus, 0) / reps.length, text };
+  }).filter((p) => p.minus >= 0.5).sort((a, b) => b.minus - a.minus).slice(0, 2);
   const avg = reps.length ? Math.round(reps.reduce((s, r) => s + r.score, 0) / reps.length) : 0;
   let headline;
   if (!reps.length) headline = `${unit.none}. Achte darauf, dass du mindestens von den Schultern bis zu den Knien im Bild bist.`;
-  else if (!ranked.length) headline = `Saubere Technik. In keiner ${unit.dat ?? unit.one} wurde ein Fehler erkannt.`;
+  else if (!ranked.length) headline = "Saubere Technik, kein Fehler erkannt.";
   else headline = `Wichtigster Punkt fürs nächste Mal: ${ranked[0].title}.`;
-  return { avgScore: avg, ranked, headline };
+  return { avgScore: avg, ranked, polish, headline };
 }

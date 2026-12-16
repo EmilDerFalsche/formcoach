@@ -646,7 +646,7 @@ function finish() {
   lastExport = {
     app: "FormCoach", version: 3, exercise: ex.id, hand: ex.tennis ? sel.hand : undefined,
     date: new Date().toISOString(), mode, view,
-    baseline: analyzer.base, thresholds, discarded: analyzer.discarded, discardedReasons: analyzer.discardLog, discardedSwings: analyzer.discardedSwings,
+    baseline: analyzer.base, setup: analyzer.setupLog, thresholds, discarded: analyzer.discarded, discardedReasons: analyzer.discardLog, discardedSwings: analyzer.discardedSwings,
     video: mode === "video" ? videoInfo : undefined,
     reps: reps.map(({ snapshot, ...r }) => r),
     trace: trace.map((p) => ({ t: Math.round(p.t), d: Math.round(p.d * 1000) / 1000 })),
@@ -687,7 +687,7 @@ function shareCardData() {
   const { ex, reps, sum, view, date } = lastShare;
   // Foto: die beste Wiederholung, von der es ein Standbild gibt
   const best = reps.filter((r) => r.snapshot).sort((a, b) => b.score - a.score)[0];
-  const viewText = ex.tennis || ex.id === "pushup" ? "" : VIEW_TEXT[view];
+  const viewText = ex.tennis ? "" : VIEW_TEXT[view];
   return {
     exercise: ex.name,
     sub: `${reps.length} ${reps.length === 1 ? ex.unit.one : ex.unit.many}${viewText && viewText !== "–" ? ` · ${viewText}` : ""}`,
@@ -707,7 +707,7 @@ function renderResult(reps, sum, trace, view, ex = activeEx) {
   $("res-score").textContent = reps.length ? sum.avgScore : "–";
   $("score-ring").style.setProperty("--p", reps.length ? sum.avgScore : 0);
   $("score-ring").className = `score-ring ${reps.length ? scoreClass(sum.avgScore) : ""}`;
-  const viewText = ex.tennis || ex.id === "pushup" || !reps.length ? "" : ` · ${VIEW_TEXT[view] ?? ""}`;
+  const viewText = ex.tennis || !reps.length ? "" : ` · ${VIEW_TEXT[view] ?? ""}`;
   $("res-title").textContent = `${ex.name} · ${reps.length} ${reps.length === 1 ? ex.unit.one : ex.unit.many}${viewText}`;
   $("res-headline").textContent = sum.headline;
 
@@ -717,6 +717,8 @@ function renderResult(reps, sum, trace, view, ex = activeEx) {
     // Nichts erkannt → kein Lob, sondern Hilfe, woran es gelegen haben kann
     const checks = ex.tennis
       ? ["Ganzer Körper inkl. Schlagarm im Bild – auch beim Ausholen und Durchschwingen", "Richtigen Schlag gewählt (Aufschlag, Vorhand oder Rückhand) und die richtige Schlaghand", "Gutes Licht, Kamera ruhig aufgestellt, Abstand ca. 3–5 m"]
+      : ex.id === "pushup"
+      ? ["Von der Seite: Schultern, Arme, Hüfte und Knie im Bild. Von vorn: beide Arme und beide Hände im Bild", "Am Anfang kurz mit gestreckten Armen in der Startposition bleiben", "Gutes Licht, Kamera ruhig aufgestellt, Abstand ca. 1,5–2,5 m"]
       : ["Körper mindestens von den Schultern bis zu den Knien im Bild, am besten ganz", "Volle Wiederholungen gemacht (ganz runter und wieder ganz hoch)", "Gutes Licht, Kamera ruhig aufgestellt, Abstand ca. 2–3 m"];
     tips.innerHTML = `<div class="tip"><div class="tip-head"><b>Woran es liegen kann</b></div>
       <div class="tip-sec how"><span class="tip-label">Prüfe beim nächsten Mal</span><ol>${checks.map((c) => `<li>${c}</li>`).join("")}</ol></div></div>`;
@@ -736,6 +738,11 @@ function renderResult(reps, sum, trace, view, ex = activeEx) {
       ${r.drill ? `<div class="tip-sec drill"><span class="tip-label">Übung</span><p>${r.drill}</p></div>` : ""}`;
     tips.appendChild(el);
   });
+  if (sum.polish?.length) {
+    const avg = (v) => v.toFixed(1).replace(".", ",").replace(",0", "");
+    tips.insertAdjacentHTML("beforeend", `<div class="tip"><div class="tip-head"><b>Feinschliff bis 100 Punkte</b></div>${sum.polish.map((p) =>
+      `<div class="tip-sec"><span class="tip-label">${POINT_LABEL[p.key] ?? ex.issues[p.key].title} · im Schnitt −${avg(p.minus)}</span><p>${p.text}</p></div>`).join("")}</div>`);
+  }
   const note = ex.viewNote(view, reps);
   if (note) tips.insertAdjacentHTML("beforeend", `<p class="hint">${note}</p>`);
   if (mode === "video" && videoInfo?.unfinished) {

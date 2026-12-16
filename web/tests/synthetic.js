@@ -218,22 +218,22 @@ function extraTests() {
     a.finalize?.();
     out.push({ name: `Kleiner Schritt nach dem Kalibrieren (${video ? "Video" : "live"})`, ok: a.reps.length === 5, reps: a.reps.length, view: a.view, found: a.discardLog.map((x) => x.reason) });
   }
-  // 8) Stufenlose Punktzahl: 0 am Ideal, 12 an der Grenze "leicht", 25 an "schwer", höchstens 35, nie kleiner werdend
+  // 8) Stufenlose Punktzahl: 0 am Ideal, bis 5 ohne Fehler, ab "leicht" 12, an "schwer" 25, höchstens 35, nie kleiner werdend
   {
     const sp = { ideal: 0.15, minor: -0.15, major: -0.35 };          // Tiefe: größer ist besser
     const vals = [0.3, 0.15, 0, -0.15, -0.25, -0.35, -0.6, -2].map((v) => penalty(v, sp));
     const mono = vals.every((v, i) => i === 0 || v >= vals[i - 1]);
     const lean = [35, 48, 58, 90].map((v) => penalty(v, { ideal: 35, minor: 48, major: 58 })); // kleiner ist besser
-    const ok = vals[0] === 0 && vals[1] === 0 && Math.abs(vals[3] - 12) < 1e-9 && Math.abs(vals[5] - 25) < 1e-9 && vals[7] === 35 && mono
-      && lean[0] === 0 && Math.abs(lean[1] - 12) < 1e-9 && Math.abs(lean[2] - 25) < 1e-9 && lean[3] === 35;
-    out.push({ name: "Punkte: stufenloser Abzug (Ideal 0, leicht 12, schwer 25, max. 35)", ok, reps: 0, view: "-", found: vals.map((v) => v.toFixed(1)) });
+    const ok = vals[0] === 0 && vals[1] === 0 && Math.abs(vals[3] - 5) < 1e-9 && Math.abs(penalty(-0.1501, sp) - 12) < 0.1 && Math.abs(vals[5] - 25) < 1e-9 && vals[7] === 35 && mono
+      && lean[0] === 0 && Math.abs(lean[1] - 5) < 1e-9 && Math.abs(lean[2] - 25) < 1e-9 && lean[3] === 35;
+    out.push({ name: "Punkte: stufenloser Abzug (ohne Fehler bis 5, leicht 12, schwer 25, max. 35)", ok, reps: 0, view: "-", found: vals.map((v) => v.toFixed(1)) });
   }
   // 9) Saubere Wdh. bekommt keine 100, aber eine gute Punktzahl; jede fehlerhafte weniger als die saubere
   {
     const clean = runSet(sidePose, {}).reps.map((r) => r.score);
     const errs = [{ shallow: true }, { lean: true }, { heels: true }].map((e) => Math.max(...runSet(sidePose, e).reps.map((r) => r.score)));
-    const ok = clean.every((x) => x < 100 && x >= 80) && errs.every((x) => x < Math.min(...clean));
-    out.push({ name: "Punkte: sauber 80–99, mit Fehler darunter", ok, reps: clean.length, view: "side", found: [`sauber ${clean.join("/")}`, `Fehler ${errs.join("/")}`] });
+    const ok = clean.every((x) => x < 100 && x >= 90) && errs.every((x) => x < Math.min(...clean));
+    out.push({ name: "Punkte: sauber 90–99, mit Fehler darunter", ok, reps: clean.length, view: "side", found: [`sauber ${clean.join("/")}`, `Fehler ${errs.join("/")}`] });
   }
   // 6e) Test vom 10.12. (7. Video, seitlich): Kopf im Stand außerhalb des Bildes. Oben verliert das Modell die
   //     Person (Lücken) und findet sie kurz an falscher Stelle wieder (Sprünge, Knie gestreckt). Dazwischen

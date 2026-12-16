@@ -226,14 +226,17 @@ export const EXERCISES = {
     meter: { max: 1.2, label: "90°" },
     chart: { line: "Ellbogenbeugung", ref: 1, refLabel: "Ellbogen 90°", max: 1.3 },
     howto: [
-      ["i-phone", "Handy seitlich auf Bodenhöhe", "1,5–2,5 m Abstand, flach auf den Boden gestellt. Am besten Kopf bis Füße im Bild, mindestens Schultern, Arme und Knie."],
-      ["i-eye", "Seitlich zur Kamera", "Nur so lassen sich Ellbogenwinkel und Körperlinie messen."],
+      ["i-phone", "Handy auf Bodenhöhe", "1,5–2,5 m Abstand, auf den Boden gestellt. Seitlich am besten Kopf bis Füße im Bild, von vorn beide Arme und Hände."],
+      ["i-eye", "Perspektive wählen", "<em>Seitlich (empfohlen):</em> Tiefe, Körperlinie, Kopf, Arme, Tempo. <em>Von vorn:</em> nur Tiefe und Tempo."],
       ["i-target", "Start & Pause", "Hand heben, dann in die Liegestütz-Position. Zum Beenden aufstehen und Hand heben."],
     ],
-    startHint: "Kurz halten, dann seitlich zur Kamera in die Liegestütz-Position gehen.",
+    startHint: "Kurz halten, dann in die Liegestütz-Position gehen, am besten seitlich zur Kamera.",
     stopHint: "Aufstehen + Hand heben = Satz beenden",
-    voice: { intro: "Heb eine Hand über den Kopf, um zu starten. Dann seitlich in die Liegestütz-Position.", ready: "Position erkannt. Los geht's!", afterStart: "Geh seitlich zur Kamera in die Liegestütz-Position." },
-    viewNote: (v, reps = []) => "Liegestütze werden von der Seite bewertet: Tiefe, Körperlinie, Kopfhaltung und Strecken der Arme."
+    voice: { intro: "Heb eine Hand über den Kopf, um zu starten. Dann in die Liegestütz-Position.", ready: "Position erkannt. Los geht's!", afterStart: "Geh in die Liegestütz-Position." },
+    viewNote: (v, reps = []) => v === "front"
+      ? "Aufnahme von vorn: Bewertet wurden nur Tiefe und Tempo. Ob die Hüfte durchhängt oder der Kopf hängt, sieht man nur von der Seite."
+        + (reps.some((r) => r.metrics?.minElbow == null) ? " Bei manchen Wiederholungen war der tiefste Punkt nicht erkennbar, dort wurde die Tiefe nicht bewertet." : "")
+      : "Liegestütze werden von der Seite bewertet: Tiefe, Körperlinie, Kopfhaltung und Strecken der Arme."
       + (reps.some((r) => r.noFeet) ? " Die Füße waren nicht im Bild: Die Körperlinie wurde von der Schulter bis zum Knie gemessen." : ""),
     metricLines: (r) => {
       const m = r.metrics;
@@ -360,6 +363,27 @@ Object.assign(PUSHUP_ISSUES.head_drop, {
 Object.assign(PUSHUP_ISSUES.too_fast, {
   seen: (m) => `Du hast dich in ${m.descentSec.toFixed(1)} s abgesenkt. Ziel: 1–2 s.`,
   why: "Fallenlassen belastet die Schultern und verschenkt Trainingsreiz.",
+});
+
+// ---------- Feinschliff: kleine Abweichungen vom Idealwert, die noch kein Fehler sind ----------
+const sec = (v) => `${v.toFixed(1).replace(".", ",")} s`;
+const fine = (set, texts) => { for (const [k, f] of Object.entries(texts)) set[k].fine = f; };
+fine(SQUAT_ISSUES, {
+  shallow: () => "Geh noch etwas tiefer. Volle Punkte gibt es, wenn die Hüfte ein Stück unter Kniehöhe ist.",
+  forward_lean: (m) => `Dein Oberkörper war ${deg(m.trunk)} nach vorne geneigt, ideal sind höchstens 35°. Brust etwas aufrechter halten.`,
+  hips_first: (m) => `Beim Hochkommen kippte dein Oberkörper um ${deg(m.hipsFirst)} weiter nach vorne, ideal sind höchstens 4°. Brust und Hüfte gleichzeitig heben.`,
+  knees_in: (m) => `Deine Knie waren noch ${pct(m.kneeRatio)} so weit auseinander wie im Stand, ideal sind mindestens 97 %. Knie leicht nach außen drücken.`,
+  heels_up: () => "Deine Fersen haben sich minimal bewegt. Das Gewicht auf dem ganzen Fuß lassen.",
+  asymmetric: () => "Dein Becken war leicht schief. Das Gewicht gleichmäßig auf beide Beine verteilen.",
+  too_fast: (m) => `Du hast dich in ${sec(m.descentSec)} abgesenkt, ideal ist mindestens 1 s. Etwas langsamer runtergehen.`,
+});
+fine(PUSHUP_ISSUES, {
+  shallow: (m) => `Deine Ellbogen beugten sich bis ${deg(m.minElbow)}, ideal sind 85° oder weniger. Noch ein kleines Stück tiefer gehen.`,
+  hip_sag: () => "Deine Hüfte lag etwas unter der Linie von der Schulter zum Fuß. Bauch und Po noch mehr anspannen.",
+  hip_pike: () => "Deine Hüfte lag etwas über der Linie von der Schulter zum Fuß. Die Hüfte minimal tiefer halten.",
+  no_lockout: (m) => `Oben waren deine Arme auf ${deg(m.topElbow)} gestreckt, ideal sind mindestens 168°. Oben ganz durchstrecken.`,
+  head_drop: () => "Dein Kopf war etwas unter der Körperlinie. Den Nacken lang lassen und leicht nach vorne schauen.",
+  too_fast: (m) => `Du hast dich in ${sec(m.descentSec)} abgesenkt, ideal sind mindestens 0,8 s. Etwas langsamer runtergehen.`,
 });
 
 // ---------- Übungsfotos (Unsplash-Lizenz) – nur als Platzhalter, solange es keine eigenen Standbilder gibt ----------
