@@ -34,6 +34,12 @@ function sidePose(s, err) {
   }
   // ... und verdecktes (rechtes) Bein geschätzt: Knie deutlich zu tief
   if (err.farWrong) lm[26] = { ...lm[26], y: lm[26].y + 0.08 * s, visibility: 0.7 };
+  // Leicht schräg gefilmt: Der hintere Fuß sieht im Bild anders aus, und beide Beine sind fast gleich gut sichtbar,
+  // sodass mal das eine, mal das andere als „besser sichtbar“ gilt
+  if (err.flip) {
+    lm[30] = { ...lm[30], y: lm[30].y - 0.04 };
+    if (s > 0.1 && Math.round(s * 45) % 3) for (const i of [11, 23, 25, 27]) lm[i] = { ...lm[i], visibility: 0.55 };
+  }
   return lm;
 }
 
@@ -319,6 +325,9 @@ export function runTests() {
     { name: "Seite – zu flach", fn: sidePose, err: { shallow: true }, expect: ["shallow"], view: "side" },
     { name: "Seite – Vorlage", fn: sidePose, err: { lean: true }, expect: ["forward_lean"], view: "side" },
     { name: "Seite – Fersen", fn: sidePose, err: { heels: true }, expect: ["heels_up"], view: "side" },
+    // Live-Test vom 16.12.: Fersen am Boden, aber der Wert sprang zwischen beiden Füßen hin und her
+    { name: "Seite – besser sichtbares Bein wechselt, Fersen am Boden", fn: sidePose, err: { flip: true }, expect: [], view: "side" },
+    { name: "Seite – besser sichtbares Bein wechselt, Fersen hoch", fn: sidePose, err: { flip: true, heels: true }, expect: ["heels_up"], view: "side" },
     { name: "Seite – Hüfte zuerst", fn: sidePose, err: { hipsFirst: true }, expect: ["hips_first"], view: "side" },
     // Test vom 10.12. (3. Video): Fersen deutlich hoch, Knöchel wandert mit – trotzdem zählen
     { name: "Seite – tief auf Zehenspitzen (Knöchel wandert)", fn: sidePose, err: { tiptoe: true, deep: true }, expect: ["heels_up"], view: "side" },

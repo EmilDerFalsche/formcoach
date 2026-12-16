@@ -474,7 +474,7 @@ export class SquatAnalyzer {
       ankleDist: feetBoth ? m((x) => x.ankleDist) : 0,
       hipWidth: Math.max(1e-3, m((x) => Math.abs(x.lh.x - x.rh.x))),
       heelToeL: m((x) => x.heelToeL), heelToeR: m((x) => x.heelToeR),
-      heelToeS: m((x) => x.S.heel.y - x.S.foot.y),
+      heelToeS: m((x) => (side === "L" ? x.heelToeL : x.heelToeR)),
       hipShift: m((x) => x.hipShift),
     });
     this.calib = [];
@@ -507,7 +507,10 @@ export class SquatAnalyzer {
 
   _frameMetrics(f, d, t) {
     const b = this.base;
-    const heelLiftS = (b.heelToeS - (f.S.heel.y - f.S.foot.y)) / b.shin;
+    // Immer derselbe Fuß wie beim Kalibrieren: f.S wechselt mit der Sichtbarkeit das Bein, und beide Füße
+    // sehen schräg gefilmt verschieden aus – das sah sonst wie eine angehobene Ferse aus.
+    const heelLiftS = (b.heelToeS - (b.side === "L" ? f.heelToeL : f.heelToeR)) / b.shin;
+    const heelFar = (b.side === "L" ? b.heelToeR - f.heelToeR : b.heelToeL - f.heelToeL) / b.shin;
     const heelLiftLR = ((b.heelToeL - f.heelToeL) + (b.heelToeR - f.heelToeR)) / 2 / b.shin;
     const y = this._ys(f);
     // Breiten nur von vorn und nur, wenn man nicht gerade weggedreht ist
@@ -525,6 +528,7 @@ export class SquatAnalyzer {
         ? (f.ankleDist > 0.5 * b.ankleDist && b.ankleDist > 0.02 ? f.kneeDist / f.ankleDist / Math.max(1e-3, b.kneeRatio) : null)
         : (b.kneeDist > 0.02 ? f.kneeDist / b.kneeDist : null),
       heelLift: !b.feet ? null : this.view === "front" ? heelLiftLR : heelLiftS,
+      heelFar: !b.feet || this.view === "front" ? null : heelFar, // hinterer Fuß, nur fürs Protokoll
       // Beckenschiefstand relativ zur Hüftbreite im Stand (nicht zur aktuellen, die bei Drehung gegen 0 geht)
       hipTilt: Math.abs(f.lh.y - f.rh.y) / b.hipWidth,
       // nur sinnvoll, wenn die Füße sichtbar auseinanderstehen (nicht in Seitenansicht)
@@ -651,7 +655,7 @@ export class SquatAnalyzer {
     const r3 = (v) => Math.round(v * 1000) / 1000;
     const frames = fr.map((x) => ({
       t: Math.round(x.t), d: r3(x.d), depthRel: r3(x.depthRel), knee: x.knee == null ? null : r3(x.knee), trunk: r3(x.trunk),
-      kneeRatio: x.kneeRatio == null ? null : r3(x.kneeRatio), heelLift: x.heelLift == null ? null : r3(x.heelLift), hipTilt: r3(x.hipTilt),
+      kneeRatio: x.kneeRatio == null ? null : r3(x.kneeRatio), heelLift: x.heelLift == null ? null : r3(x.heelLift), heelFar: x.heelFar == null ? null : r3(x.heelFar), hipTilt: r3(x.hipTilt),
       stance: x.stance == null ? null : r3(x.stance), kneeWidth: x.kneeWidth == null ? null : r3(x.kneeWidth),
       feetMove: x.feetMove == null ? null : r3(x.feetMove), swr: x.swr == null ? null : r3(x.swr),
     }));
