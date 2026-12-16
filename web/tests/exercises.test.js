@@ -249,6 +249,19 @@ export function runExerciseTests() {
     for (let i = 0; i <= 30; i++) push(i / 30); for (let i = 30; i >= 0; i--) push(i / 30);
     out.push({ name: "Liegestütz – Hände nicht im Bild: Hinweis statt Zählen", ok: a.reps.length === 0 && last.status === "low_vis", reps: a.reps.length, view: a.view, found: [last.status] });
   }
+  // Test vom 16.12.: Oben war der Fuß (oder ein anderer Punkt) immer wieder nicht erkennbar. Eine von 4 Wdh. fehlte, eine andere bekam „Arme oben nicht gestreckt“.
+  for (const [name, joint] of [["Fuß", 27], ["Hand", 15]]) {
+    const a = new PushupAnalyzer({ video: true }); let t = 0;
+    const push = (s, hide) => { a.update(pushPose(s, { top: 170 }).map((q, i) => (hide && i === joint ? { ...q, visibility: 0.1 } : q)), t, 1); t += 1000 / 30; };
+    for (let i = 0; i < 20; i++) push(0);
+    for (let r = 0; r < 4; r++) {
+      // Von kurz nach dem tiefsten Punkt bis kurz vor dem nächsten verdeckt
+      for (let i = 0; i <= 30; i++) push(i / 30, r > 0 && i < 27);
+      for (let i = 30; i >= 0; i--) push(i / 30, i < 27);
+      for (let i = 0; i < 10; i++) push(0, true);
+    }
+    out.push({ name: `Liegestütz – ${name} oben nicht erkennbar: alle zählen, kein falscher Fehler`, ok: a.reps.length === 4 && !keys(a).length, reps: a.reps.length, view: a.view, found: [...sorted(keys(a)), JSON.stringify(a.hidden), a.reps.map((r) => Math.round(r.metrics.topElbow)).join("/")] });
+  }
   for (const [name, o, expect] of pushCases) {
     const { a } = runPushups(o);
     const found = keys(a);

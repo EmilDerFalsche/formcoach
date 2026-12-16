@@ -646,7 +646,7 @@ function finish() {
   lastExport = {
     app: "FormCoach", version: 3, exercise: ex.id, hand: ex.tennis ? sel.hand : undefined,
     date: new Date().toISOString(), mode, view,
-    baseline: analyzer.base, setup: analyzer.setupLog, thresholds, discarded: analyzer.discarded, discardedReasons: analyzer.discardLog, discardedSwings: analyzer.discardedSwings,
+    baseline: analyzer.base, setup: analyzer.setupLog, thresholds, discarded: analyzer.discarded, discardedReasons: analyzer.discardLog, hidden: analyzer.hidden, discardedSwings: analyzer.discardedSwings,
     video: mode === "video" ? videoInfo : undefined,
     reps: reps.map(({ snapshot, ...r }) => r),
     trace: trace.map((p) => ({ t: Math.round(p.t), d: Math.round(p.d * 1000) / 1000 })),

@@ -244,7 +244,8 @@ export const EXERCISES = {
       ? "Aufnahme von vorn: Bewertet wurden nur Tiefe, Strecken der Arme und Tempo. Ob die Hüfte durchhängt oder der Kopf hängt, sieht man nur von der Seite."
         + (reps.some((r) => r.metrics?.minElbow == null) ? " Bei manchen Wiederholungen war der tiefste Punkt nicht erkennbar, dort wurde die Tiefe nicht bewertet." : "")
       : "Liegestütze werden von der Seite bewertet: Tiefe, Körperlinie, Kopfhaltung und Strecken der Arme."
-      + (reps.some((r) => r.noFeet) ? " Die Füße waren nicht im Bild: Die Körperlinie wurde von der Schulter bis zum Knie gemessen." : ""),
+      + (reps.some((r) => r.noFeet) ? " Die Füße waren nicht im Bild: Die Körperlinie wurde von der Schulter bis zum Knie gemessen." : "")
+      + (reps.some((r) => r.metrics && (!fin(r.metrics.topElbow) || !fin(r.metrics.descentSec))) ? " Bei manchen Wiederholungen warst du oben nicht durchgehend erkennbar. Dort wurden das Strecken der Arme oder das Tempo nicht bewertet." : ""),
     metricLines: (r) => {
       const m = r.metrics;
       return [

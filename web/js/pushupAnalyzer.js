@@ -43,6 +43,7 @@ export const PUSHUP_T = {
   // Arme oben nicht gestreckt: Die nächste Wdh. zählt trotzdem, wenn man seit dem tiefsten Punkt so weit hoch- und wieder so weit runtergegangen ist
   rearm: { rise: 38, drop: 25 },
   setupMs: 360,                  // Video: so lange die Startposition halten (bei 30 Bildern/s = 12 Bilder)
+  gapMs: 300,                    // oben so lange nicht messbar: Strecken und Beginn des Absenkens sind unbekannt
   backlogMax: 2400,              // Video: höchstens so viele Bilder vor dem Start merken
   // Aufnahme von vorn. Grenzen an Fotos mit dem echten Modell bestimmt: Schulterbreite/Armlänge 0,68–0,86 von vorn,
   // 0,02–0,28 von der Seite; Schulterbreite/Rumpf 1,3–4,0 von vorn, unter 0,6 von der Seite.
@@ -101,6 +102,10 @@ export class PushupAnalyzer {
     this.lastLow = null;      // tiefster Ellbogenwinkel der letzten Wdh.
     this.topElbow = 0;        // höchster Ellbogenwinkel in der oberen Position vor der nächsten Wdh.
     this.offPlank = 0;
+    this.trackT = null;       // Zeit des letzten ausgewerteten Bildes
+    this.gapT = null;         // oben: erstes Bild nach einer Messlücke
+    this.startGap = false;
+    this.hidden = {};         // welcher Körperpunkt wie oft fehlte – für den Export
   }
 
   get view() { return this.base?.view ?? "unbekannt"; }
@@ -123,6 +128,7 @@ export class PushupAnalyzer {
     const lv = sideVis([11, 13, 15, 23], 27, 25), rv = sideVis([12, 14, 16, 24], 28, 26);
     const L = (base?.side ?? (lv >= rv ? "L" : "R")) === "L";
     const visMin = L ? sideMin([11, 13, 15, 23], 27, 25) : sideMin([12, 14, 16, 24], 28, 26);
+    const joints = { Schulter: L ? 11 : 12, Ellbogen: L ? 13 : 14, Hand: L ? 15 : 16, Hüfte: L ? 23 : 24, Fuß: L ? 27 : 28 };
     const end = fixedEnd ?? (inFrame(lm[L ? 27 : 28], EDGE) ? "ankle" : "knee");
     const sh = P(L ? 11 : 12), el = P(L ? 13 : 14), wr = P(L ? 15 : 16), hip = P(L ? 23 : 24), ear = P(L ? 7 : 8);
     const far = end === "ankle" ? P(L ? 27 : 28) : P(L ? 25 : 26);
@@ -139,6 +145,7 @@ export class PushupAnalyzer {
       side: L ? "L" : "R",
       end,
       visibility: Math.max(lv, rv),
+      weakest: Object.keys(joints).reduce((a, b) => (effVis(lm[joints[b]]) < effVis(lm[joints[a]]) ? b : a)),
       visMin, // schwächstes benötigtes Gelenk: fehlt eines ganz, lässt sich nichts messen
       elbow,
       tilt: (Math.atan2(Math.abs(far.y - sh.y), Math.abs(far.x - sh.x)) * 180) / Math.PI,
@@ -229,6 +236,7 @@ export class PushupAnalyzer {
     if (this.state === "paused") return this._paused(f, this._frame(lm, aspect, null), tMs, g);
     if (!this._visible(f)) {
       if (this.state === "down" && this.rep) this.rep.lostFrom ??= tMs;
+      this.hidden[f.weakest] = (this.hidden[f.weakest] ?? 0) + 1;
       return this._lowVis();
     }
     return this._track(f, tMs, g);
@@ -370,22 +378,29 @@ export class PushupAnalyzer {
     const off = front ? f.arms.handMove > F.handsMoved || f.arms.hipDrop > F.standHipDrop : f.tilt > T.leftPlankTilt;
     this.offPlank = off ? this.offPlank + 1 : 0;
     if (this.offPlank > 15) {
-      Object.assign(this, { state: "paused", rep: null, offPlank: 0, frontRun: null, setupCount: 0, setupEnd: null });
+      Object.assign(this, { state: "paused", rep: null, trackT: null, offPlank: 0, frontRun: null, setupCount: 0, setupEnd: null });
       return { status: "paused", message: "Pause erkannt" };
     }
 
+    const gap = this.trackT != null && tMs - this.trackT > T.gapMs;
+    this.trackT = tMs;
+
     if (this.state === "up") {
+      // Oben eine Zeit lang nicht messbar: Die Arme können dabei gestreckt gewesen sein, die nächste Wdh. also zählen
+      if (gap) { this.gapT = tMs; if (this.lastLow != null) this.armed = true; }
       if (front && !off && !this.replaying) this._followReach(f.arms);
       this.topElbow = Math.max(this.topElbow, f.elbow);
       this.between.push({ t: tMs, ...f });
       if (this.between.length > 45) this.between.shift();
       // Absenken beginnt, wenn die obere Position verlassen wird
-      if (f.elbow >= (front ? Math.min(this.topElbow, F.topElbow) - 12 : this.topElbow - 5)) this.lastTopT = tMs;
+      if (f.elbow >= (front ? Math.min(this.topElbow, F.topElbow) - 12 : this.topElbow - 5)) { this.lastTopT = tMs; if (f.elbow >= (front ? F.armElbow : T.plankMinElbow)) this.startGap = false; }
+      // Nach einer Lücke mitten im Absenken ist der Beginn unbekannt, bis die Arme wieder gestreckt zu sehen sind
+      if (gap && f.elbow < (front ? F.armElbow : T.plankMinElbow)) this.startGap = true;
       // erst wieder "scharf", wenn die Arme oben (fast) gestreckt sind oder man deutlich hochgekommen ist – verhindert Doppelzählung
       if (f.elbow > (front ? F.armElbow : T.downElbow + 10)) this.armed = true;
       if (this.lastLow != null && this.topElbow > this.lastLow + T.rearm.rise) this.armed = true;
       if (this.armed && !(front && off) && f.elbow < Math.min(front ? F.downElbow : T.downElbow, this.topElbow - T.rearm.drop)) {
-        this.armed = false; this.state = "down"; this.rep = { start: Math.min(tMs, this.lastTopT ?? tMs), top: this.topElbow, before: this.between, frames: [], minElbow: 180, lostMs: 0 }; }
+        this.armed = false; this.state = "down"; this.rep = { start: this.startGap ? this.gapT : Math.min(tMs, this.lastTopT ?? tMs), startUnseen: !!this.startGap, topUnseen: this.gapT != null, top: this.topElbow, before: this.between, frames: [], minElbow: 180, lostMs: 0 }; }
     }
     if (this.state === "down") {
       const rep = this.rep;
@@ -395,7 +410,7 @@ export class PushupAnalyzer {
       // Ende: wieder oben – auch wenn die Arme nicht ganz gestreckt werden (wird dann als Fehler gewertet)
       if (f.elbow > Math.min(front ? F.upElbow : T.upElbow, rep.minElbow + 35)) {
         this.rep = null; this.state = "up"; this.reachWin = [];
-        Object.assign(this, { topElbow: f.elbow, lastTopT: tMs, lastLow: rep.minElbow, between: [] });
+        Object.assign(this, { topElbow: f.elbow, lastTopT: tMs, lastLow: rep.minElbow, between: [], gapT: null, startGap: false });
         this._finishRep(rep, tMs);
       }
     }
@@ -427,7 +442,7 @@ export class PushupAnalyzer {
 
   _implausible(rep, endT) {
     const T = PUSHUP_T;
-    if (rep.frames.length < 4) return "zu kurz";
+    if (rep.frames.length < (rep.startUnseen ? 2 : 4)) return "zu kurz"; // nach einer Messlücke ist oft nur der tiefste Punkt zu sehen
     if ((endT - rep.start) / 1000 > T.maxRepSec) return "zu lang";
     if (this.base.view === "front") return median(rep.frames.map((x) => x.arms.handMove)) > T.front.handsMoved / 2 ? "Hände bewegt" : null;
     if (Math.max(...rep.frames.map((x) => x.tilt)) > T.leftPlankTilt) return "Körper nicht waagerecht";
@@ -442,9 +457,9 @@ export class PushupAnalyzer {
     const m = {
       // Person am tiefsten Punkt kurz nicht erkannt: zählen, aber die Tiefe nicht bewerten
       minElbow: rep.lostMs > T.front.lostMs ? null : median(near.map((x) => x.elbow)),
-      topElbow: Math.min(rep.top, T.front.topElbow),
-      descentSec: (fr[lowest].t - rep.start) / 1000,
-      durationSec: (endT - rep.start) / 1000,
+      topElbow: rep.topUnseen && rep.top < T.front.lockout.minor ? NaN : Math.min(rep.top, T.front.topElbow),
+      descentSec: rep.startUnseen ? NaN : (fr[lowest].t - rep.start) / 1000,
+      durationSec: rep.startUnseen ? NaN : (endT - rep.start) / 1000,
     };
     const issues = [];
     if (m.minElbow != null && m.minElbow > D.minor) issues.push({ key: "shallow", severity: m.minElbow > D.major ? "major" : "minor", value: m.minElbow });
@@ -464,7 +479,7 @@ export class PushupAnalyzer {
     const front = this.base.view === "front", r3 = (v) => (Number.isFinite(v) ? Math.round(v * 1000) / 1000 : null);
     return fr.map((x) => (front
       ? { t: Math.round(x.t), elbow: Math.round(x.elbow), elbow2d: Math.round(x.arms.elbow2d), reach: r3(x.arms.reach / this.base.reach), handMove: r3(x.arms.handMove), hip: r3(x.arms.hipDrop), ...Object.fromEntries(Object.entries(x.arms.log).map(([k, v]) => [k, r3(v)])) }
-      : { t: Math.round(x.t), elbow: Math.round(x.elbow), hipDev: r3(x.hipDev), earDev: r3(x.earDev), tilt: Math.round(x.tilt) }));
+      : { t: Math.round(x.t), elbow: Math.round(x.elbow), vis: r2(x.visMin), hipDev: r3(x.hipDev), earDev: r3(x.earDev), tilt: Math.round(x.tilt) }));
   }
 
   _evaluate(rep, endT) {
@@ -476,11 +491,11 @@ export class PushupAnalyzer {
     const sag = worst(fr.map((x) => x.hipDev), n), pike = worst(fr.map((x) => -x.hipDev), n);
     const m = {
       minElbow,
-      topElbow: rep.top,
+      topElbow: rep.topUnseen && rep.top < T.lockout ? NaN : rep.top, // oben nicht durchgehend erkannt: Strecken nicht bewerten
       hipDev: pike / T.pike.minor > sag / T.sag.minor ? -pike : sag, // + = hängt durch, - = zu hoch; die größere Abweichung zählt
       earDev: worst(fr.map((x) => x.earDev).filter((v) => v != null), n), // NaN, wenn der Kopf nicht im Bild war
-      descentSec: (fr[bottomIdx].t - rep.start) / 1000,
-      durationSec: (endT - rep.start) / 1000,
+      descentSec: rep.startUnseen ? NaN : (fr[bottomIdx].t - rep.start) / 1000,
+      durationSec: rep.startUnseen ? NaN : (endT - rep.start) / 1000,
     };
     const issues = [];
     const add = (key, severity, value) => issues.push({ key, severity, value });
