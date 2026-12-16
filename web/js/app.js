@@ -5,7 +5,7 @@ import { TENNIS_T } from "./tennisAnalyzer.js";
 import { SquatClassifier } from "./classifier.js";
 import { ML_LABEL_TEXT, Voice, repCue, summarize } from "./feedback.js";
 import { Cloud, uuid } from "./cloud.js";
-import { EXERCISES, exerciseOf, photoUrl, HOME_EXERCISES, groupOf, TENNIS_ENABLED, isEnabledEx } from "./exercises.js";
+import { EXERCISES, exerciseOf, photoUrl, HOME_EXERCISES, TENNIS_ENABLED, isEnabledEx } from "./exercises.js";
 import { FrameRing, saveSnaps, loadSnaps } from "./snapshots.js";
 import { computeStreak } from "./streak.js";
 import { buildShareImage, shareImage, SHARE_URL } from "./share.js";
@@ -888,8 +888,6 @@ const fmtDate = (iso) => {
 // ---------- Startseite (Profil) ----------
 let homeItems = [];
 const bg = (el, url) => { if (url) el.style.backgroundImage = `url("${url}")`; };
-/** Neuestes eigenes Standbild je Übung (für Highlights / Level-Karten) */
-const ownCovers = {};
 
 const WEEKDAYS = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
 function renderStreak(items) {
@@ -942,7 +940,6 @@ async function renderHistory() {
   const grid = $("home-grid");
   grid.innerHTML = "";
   $("home-empty").hidden = items.length > 0;
-  for (const k of Object.keys(ownCovers)) delete ownCovers[k];
   items.slice(0, 60).forEach((it) => {
     const ex = exerciseOf(it.exercise);
     const hasDetail = Array.isArray(it.reps) && it.reps.length > 0;
@@ -960,8 +957,6 @@ async function renderHistory() {
       if (!sn?.cover) return;
       t.classList.remove("stock");
       bg(t, sn.cover);
-      const g = groupOf(ex.id);
-      if (!ownCovers[g]) { ownCovers[g] = sn.cover; renderHomeCards(); }
     });
   });
   renderHomeCards();
@@ -975,7 +970,7 @@ function orderedGroups() {
     (b.id === focusId) - (a.id === focusId) || lastIdx(a) - lastIdx(b) || HOME_EXERCISES.indexOf(a) - HOME_EXERCISES.indexOf(b));
 }
 
-/** Übungsliste (kleines Foto = eigenes Standbild, sonst Übungsfoto) */
+/** Übungsliste "Übung starten" mit festem Übungsfoto (eigene Standbilder stehen nur unter "Zuletzt") */
 function renderHomeCards() {
   const lv = $("level-row");
   lv.innerHTML = "";
@@ -985,17 +980,17 @@ function renderHomeCards() {
     const sets = homeItems.filter((i) => h.ex.includes(i.exercise) && typeof i.avg_score === "number");
     const now = avg(sets.slice(0, 10)), before = avg(sets.slice(10, 20));
     const last = homeItems.find((i) => h.ex.includes(i.exercise));
-    const lastText = last ? `zuletzt ${relDay(last.performed_at)}, ${last.rep_count} ${exerciseOf(last.exercise).unit.short}` : "noch nicht ausprobiert";
+    const lastText = last ? `${relDay(last.performed_at)}, ${last.rep_count}&nbsp;${exerciseOf(last.exercise).unit.short}` : "noch nicht ausprobiert";
     const sub = h.id === "tennis" && last ? `${exerciseOf(last.exercise).name.split("· ")[1]}, ${lastText}` : lastText;
     const focused = focusId === h.id;
     const c = document.createElement("button");
     c.className = `ex-row ${focused ? "focus" : ""}`;
-    const trend = now != null && before != null && now !== before ? `<small class="trend ${now > before ? "up" : "down"}">${now > before ? "+" : ""}${now - before}</small>` : "";
+    const trend = now != null && before != null && now !== before ? `<small class="trend ${now > before ? "up" : "down"}">${now > before ? "+" : "−"}${Math.abs(now - before)} zuletzt</small>` : "";
     c.innerHTML = `<span class="thumb"></span>
       <span class="ex-txt"><b>${h.label}</b><small>${focused ? "Fokus · " : ""}${sub}</small></span>
-      <span class="ex-score ${now == null ? "none" : ""}">${now ?? "·"}${trend}</span>
+      <span class="ex-score">${now == null ? "" : `${now}<small class="unit">Ø Punkte</small>${trend}`}</span>
       <span class="pin ${focused ? "on" : ""}" role="button" aria-label="${focused ? "Fokus entfernen" : "Als Fokus anpinnen"}"><svg><use href="#i-pin" /></svg></span>`;
-    bg(c.querySelector(".thumb"), ownCovers[h.id] ?? photoUrl(last?.exercise ?? h.ex[0], 200) ?? photoUrl(h.id, 200));
+    bg(c.querySelector(".thumb"), photoUrl(h.id, 200) ?? photoUrl(h.ex[0], 200));
     c.querySelector(".pin").addEventListener("click", (e) => {
       e.stopPropagation();
       focusId = focused ? null : h.id;
