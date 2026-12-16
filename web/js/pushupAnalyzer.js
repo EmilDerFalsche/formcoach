@@ -13,6 +13,14 @@ import { penalty, scoreFrom } from "./scoring.js";
 
 const median = (a) => { if (!a.length) return NaN; const s = [...a].sort((x, y) => x - y); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 
+/** Schlechtester Wert, der etwa 0,2 s lang anhält (gleitender Median): findet auch kurze Fehler, einzelne Ausreißer zählen nicht. */
+const worst = (v, n) => {
+  if (v.length <= n) return median(v);
+  let w = -Infinity;
+  for (let i = 0; i + n <= v.length; i++) w = Math.max(w, median(v.slice(i, i + n)));
+  return w;
+};
+
 export const PUSHUP_T = {
   minVisibility: 0.5,
   minJointVisibility: 0.2,       // jedes benötigte Gelenk muss außerhalb einer Wdh. mindestens so gut sichtbar sein
@@ -33,7 +41,7 @@ export const PUSHUP_T = {
   ideal: { minElbow: 85, sag: 0.02, pike: 0.03, topElbow: 168, lockoutMajor: 148, earDev: 0.03, headDropMajor: 0.1, descentSec: 0.8, descentMajor: 0.25 },
   maxRepSec: 8,
   // Arme oben nicht gestreckt: Die nächste Wdh. zählt trotzdem, wenn man seit dem tiefsten Punkt so weit hoch- und wieder so weit runtergegangen ist
-  rearm: { rise: 45, drop: 25 },
+  rearm: { rise: 38, drop: 25 },
   setupMs: 360,                  // Video: so lange die Startposition halten (bei 30 Bildern/s = 12 Bilder)
   backlogMax: 2400,              // Video: höchstens so viele Bilder vor dem Start merken
   // Aufnahme von vorn. Grenzen an Fotos mit dem echten Modell bestimmt: Schulterbreite/Armlänge 0,68–0,86 von vorn,
@@ -78,6 +86,7 @@ export class PushupAnalyzer {
     this.backlog = [];        // Video: Bilder vor dem Start
     this.setupLog = [];       // Messwerte vor dem Start – für den Export (Fehlersuche, wenn nichts erkannt wird)
     this.reachWin = [];
+    this.between = [];        // Bilder seit der letzten Wdh. – für den Export
     this.rep = null;
     this.reps = [];
     this.trace = [];
@@ -354,13 +363,15 @@ export class PushupAnalyzer {
     if (this.state === "up") {
       if (front && !off) this._followReach(f.arms);
       this.topElbow = Math.max(this.topElbow, f.elbow);
+      this.between.push({ t: tMs, ...f });
+      if (this.between.length > 45) this.between.shift();
       // Absenken beginnt, wenn die obere Position verlassen wird
       if (f.elbow >= (front ? Math.min(this.topElbow, F.topElbow) - 12 : this.topElbow - 5)) this.lastTopT = tMs;
       // erst wieder "scharf", wenn die Arme oben (fast) gestreckt sind oder man deutlich hochgekommen ist – verhindert Doppelzählung
       if (f.elbow > (front ? F.armElbow : T.downElbow + 10)) this.armed = true;
       if (this.lastLow != null && this.topElbow > this.lastLow + T.rearm.rise) this.armed = true;
       if (this.armed && !(front && off) && f.elbow < Math.min(front ? F.downElbow : T.downElbow, this.topElbow - T.rearm.drop)) {
-        this.armed = false; this.state = "down"; this.rep = { start: Math.min(tMs, this.lastTopT ?? tMs), top: this.topElbow, frames: [], minElbow: 180, lostMs: 0 }; }
+        this.armed = false; this.state = "down"; this.rep = { start: Math.min(tMs, this.lastTopT ?? tMs), top: this.topElbow, before: this.between, frames: [], minElbow: 180, lostMs: 0 }; }
     }
     if (this.state === "down") {
       const rep = this.rep;
@@ -370,7 +381,7 @@ export class PushupAnalyzer {
       // Ende: wieder oben – auch wenn die Arme nicht ganz gestreckt werden (wird dann als Fehler gewertet)
       if (f.elbow > Math.min(front ? F.upElbow : T.upElbow, rep.minElbow + 35)) {
         this.rep = null; this.state = "up"; this.reachWin = [];
-        Object.assign(this, { topElbow: f.elbow, lastTopT: tMs, lastLow: rep.minElbow });
+        Object.assign(this, { topElbow: f.elbow, lastTopT: tMs, lastLow: rep.minElbow, between: [] });
         this._finishRep(rep, tMs);
       }
     }
@@ -431,7 +442,7 @@ export class PushupAnalyzer {
       { key: "no_lockout", minus: penalty(m.topElbow, lock) },
       { key: "too_fast", minus: penalty(m.descentSec, { ideal: I.descentSec, minor: T.tooFastSec, major: I.descentMajor }) },
     ]);
-    return { index: this.reps.length + 1, view: "front", metrics: m, issues, score, points, start: rep.start, end: endT, keyT: fr[lowest].t, frames: this._frameLog(fr) };
+    return { index: this.reps.length + 1, view: "front", metrics: m, issues, score, points, start: rep.start, end: endT, keyT: fr[lowest].t, frames: this._frameLog(fr), before: this._frameLog(rep.before ?? []) };
   }
 
   /** Verlauf innerhalb der Wiederholung – nur für den Export (Fehlersuche). */
@@ -447,11 +458,13 @@ export class PushupAnalyzer {
     const T = PUSHUP_T, fr = rep.frames;
     const minElbow = Math.min(...fr.map((x) => x.elbow));
     const bottomIdx = fr.findIndex((x) => x.elbow === minElbow);
+    const n = Math.min(7, Math.max(3, Math.round(230 / ((fr.at(-1).t - fr[0].t) / (fr.length - 1) || 33))));
+    const sag = worst(fr.map((x) => x.hipDev), n), pike = worst(fr.map((x) => -x.hipDev), n);
     const m = {
       minElbow,
       topElbow: rep.top,
-      hipDev: median(fr.map((x) => x.hipDev)),
-      earDev: median(fr.map((x) => x.earDev).filter((v) => v != null)), // NaN, wenn der Kopf nicht im Bild war
+      hipDev: pike / T.pike.minor > sag / T.sag.minor ? -pike : sag, // + = hängt durch, - = zu hoch; die größere Abweichung zählt
+      earDev: worst(fr.map((x) => x.earDev).filter((v) => v != null), n), // NaN, wenn der Kopf nicht im Bild war
       descentSec: (fr[bottomIdx].t - rep.start) / 1000,
       durationSec: (endT - rep.start) / 1000,
     };
@@ -477,6 +490,6 @@ export class PushupAnalyzer {
       { key: "head_drop", minus: penalty(m.earDev, { ideal: I.earDev, minor: T.headDrop, major: I.headDropMajor }) },
       { key: "too_fast", minus: penalty(m.descentSec, { ideal: I.descentSec, minor: T.tooFastSec, major: I.descentMajor }) },
     ]);
-    return { index: this.reps.length + 1, view: "side", noFeet: this.base.end === "knee", metrics: m, issues, score, points, start: rep.start, end: endT, keyT: fr[bottomIdx].t, frames: this._frameLog(fr) };
+    return { index: this.reps.length + 1, view: "side", noFeet: this.base.end === "knee", metrics: m, issues, score, points, start: rep.start, end: endT, keyT: fr[bottomIdx].t, frames: this._frameLog(fr), before: this._frameLog(rep.before ?? []) };
   }
 }

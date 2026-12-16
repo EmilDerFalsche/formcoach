@@ -17,7 +17,7 @@ const same = (a, b) => JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
 
 // ---------- Liegestütz ----------
 function pushPose(s, o = {}) {
-  const top = o.noLockout ? 150 : 170, low = o.shallow ? 122 : 85;
+  const top = o.top ?? (o.noLockout ? 150 : 170), low = o.shallow ? 122 : 85;
   const th = ((top - (top - low) * s) * Math.PI) / 180;
   const a = 0.12;
   const dSW = Math.sqrt(2 * a * a * (1 - Math.cos(th)));
@@ -26,7 +26,7 @@ function pushPose(s, o = {}) {
   const ank = [0.85, 0.8];
   const L = Math.hypot(ank[0] - sh[0], ank[1] - sh[1]);
   const u = [(ank[0] - sh[0]) / L, (ank[1] - sh[1]) / L];
-  const off = (o.sag ?? 0) - (o.pike ?? 0);
+  const off = (o.sagTop && s < 0.65 ? o.sagTop : 0) + (o.sag ?? 0) - (o.pike ?? 0);
   const hip = [sh[0] + u[0] * 0.45 * L, sh[1] + u[1] * 0.45 * L + off * L];
   const kn = [sh[0] + u[0] * 0.72 * L, sh[1] + u[1] * 0.72 * L + off * 0.5 * L];
   const ear = [sh[0] - u[0] * 0.07, sh[1] - u[1] * 0.07 + (o.headDrop ? 0.1 * L : -0.01)];
@@ -46,6 +46,7 @@ function runPushups(o, reps = 3, { gestures = false } = {}) {
   let t = 0; const push = (lm) => { a.update(lm, t, 1); t += 1000 / 30; };
   if (gestures) { for (let i = 0; i < 30; i++) push(standing(true)); for (let i = 0; i < 20; i++) push(standing(false)); }
   for (let i = 0; i < 20; i++) push(pushPose(0, o));
+  if (o.later) o = { ...o, ...o.later }; // gilt erst nach der Startposition
   for (let r = 0; r < reps; r++) {
     for (let i = 0; i <= 30; i++) push(pushPose(i / 30, o));
     for (let i = 30; i >= 0; i--) push(pushPose(i / 30, o));
@@ -222,6 +223,9 @@ export function runExerciseTests() {
     ["Liegestütz – Hüfte hängt durch", { sag: 0.1 }, ["hip_sag"]],
     ["Liegestütz – Po zu hoch", { pike: 0.12 }, ["hip_pike"]],
     ["Liegestütz – Arme oben nicht gestreckt", { noLockout: true }, ["no_lockout"]],
+    // Tests vom 16.12.: 3 von 9 Wdh. fehlten (Arme oben nur bis etwa 140°), Hüfte hing nur am Anfang der Wdh. durch und wurde nicht gemeldet
+    ["Liegestütz – Arme oben nur bis 138° gestreckt: trotzdem zählen", { later: { top: 138 } }, ["no_lockout"]],
+    ["Liegestütz – Hüfte hängt nur am Anfang durch", { later: { sagTop: 0.1 } }, ["hip_sag"]],
     ["Liegestütz – Kopf hängt", { headDrop: true }, ["head_drop"]],
     ["Liegestütz ohne Füße – sauber", { cropFeet: true }, []],
     ["Liegestütz ohne Füße – zu wenig Tiefe", { cropFeet: true, shallow: true }, ["shallow"]],
