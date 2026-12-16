@@ -83,13 +83,18 @@ function frontPose(elbowDeg, { width = 0.5, flare = 45, jitter = 0, standing = f
   const v = standing ? 0.95 : 0.08;
   return toLm(p, { lkn: v, rkn: v, lank: v, rank: v, lheel: v, rheel: v, lfoot: v, rfoot: v });
 }
-/** @param o.low tiefster Ellbogenwinkel, o.hold Bilder in der Startposition, o.top Bilder oben zwischen den Wdh., o.lost Bilder ohne Person am tiefsten Punkt */
+/** @param o.low tiefster Winkel (aus dem Abstand Schulter–Hand; 90° im echten Ellbogen sehen von vorn wie etwa 57° aus), o.hold Bilder in der Startposition, o.top Bilder oben zwischen den Wdh., o.lost Bilder ohne Person am tiefsten Punkt */
 function runFront(o = {}) {
-  const { reps = 5, low = 75, hold = 20, top = 8, tops = [], lows = [], down = 25, lost = 0, video = true, before = [], endAt = null } = o;
+  const { reps = 5, low = 50, hold = 20, top = 8, tops = [], lows = [], down = 25, lost = 0, video = true, before = [], endAt = null } = o;
   const a = new PushupAnalyzer({ video });
   let t = 0; const push = (lm) => { a.update(lm, t, 0.5625); t += 1000 / 30; };
   const P = (deg) => frontPose(deg, o).map((q) => ({ ...q, x: 0.5 + (q.x - 0.5) / 0.5625 }));
-  before.forEach((b) => push(b && frontPose(172, { ...o, ...b }).map((q) => ({ ...q, x: 0.5 + (q.x - 0.5) / 0.5625 }))));
+  // zoom: Person ist näher an der Kamera (um die Hände herum vergrößert)
+  before.forEach((b) => {
+    const lm = b && frontPose(172, { ...o, ...b }).map((q) => ({ ...q, x: 0.5 + (q.x - 0.5) / 0.5625 }));
+    const z = b?.zoom ?? 1, c = lm && { x: (lm[15].x + lm[16].x) / 2, y: (lm[15].y + lm[16].y) / 2 };
+    push(lm && lm.map((q) => ({ ...q, x: c.x + (q.x - c.x) * z, y: c.y + (q.y - c.y) * z })));
+  });
   for (let i = 0; i < hold; i++) push(P(172));
   for (let r = 0; r < reps; r++) {
     const from = tops[r - 1] ?? 172, to = tops[r] ?? 172;
@@ -256,19 +261,24 @@ export function runExerciseTests() {
 
   // ---------- Liegestütz von vorn (Test vom 16.12.: Video von vorn, keine Wiederholung erkannt) ----------
   // Test vom 16.12.: Beim Aufstehen am Ende beugten sich die Arme ein Stück, die App meldete eine abgeschnittene Wiederholung
-  for (const [name, endAt, want] of [["Aufstehen am Videoende: kein Hinweis", 115, false], ["Video endet unten: Hinweis", 75, true]]) {
+  for (const [name, endAt, want] of [["Aufstehen am Videoende: kein Hinweis", 115, false], ["Video endet unten: Hinweis", 50, true]]) {
     const a = runFront({ reps: 3, endAt });
     out.push({ name: `Liegestütz von vorn – ${name}`, ok: a.reps.length === 3 && a.unfinishedRep === want, reps: a.reps.length, view: a.view, found: [`unfertig=${a.unfinishedRep}`] });
   }
   const front = (name, o, check) => { const a = runFront(o); out.push({ name: `Liegestütz von vorn – ${name}`, ok: check(a), reps: a.reps.length, view: a.view, found: [...sorted(keys(a)), `unten ${a.reps.map((r) => Math.round(r.metrics.minElbow)).join("/")}°`], metrics: a.reps[0]?.metrics ?? a.setupLog.at(-1) }); };
   const clean5 = (a) => a.reps.length === 5 && a.view === "front" && !keys(a).length;
   const near = (a, deg) => a.reps.every((r) => Math.abs(r.metrics.minElbow - deg) <= 8);
-  front("sauber", {}, (a) => clean5(a) && near(a, 75));
-  front("Ellbogen zur Seite, Hände breit", { flare: 85, width: 0.75 }, (a) => clean5(a) && near(a, 75));
-  front("Ellbogen nach hinten, Hände eng", { flare: 5, width: 0.4 }, (a) => clean5(a) && near(a, 75));
+  front("sauber", {}, (a) => clean5(a) && near(a, 50));
+  front("Ellbogen zur Seite, Hände breit", { flare: 85, width: 0.75 }, (a) => clean5(a) && near(a, 50));
+  front("Ellbogen nach hinten, Hände eng", { flare: 5, width: 0.4 }, (a) => clean5(a) && near(a, 50));
   front("zittrige Messpunkte", { jitter: 0.004 }, clean5);
   front("live", { video: false }, clean5);
   front("zu wenig Tiefe", { low: 118 }, (a) => a.reps.length === 5 && same(keys(a), ["shallow"]));
+  // Tests vom 16.12.: Beim In-Position-Gehen wirkten die Arme länger. Danach galten sie nie mehr als gestreckt (falscher Fehler, 1 statt 5 Wdh.)
+  for (const z of [1.1, 1.2, 1.3]) front(`am Anfang näher an der Kamera (${z})`, { before: Array.from({ length: 14 }, (_, i) => ({ zoom: z - ((z - 1) * i) / 14 })) }, clean5);
+  // Test vom 16.12.: halbe Liegestütze (gemessen 70–80°) bekamen von vorn 100 Punkte
+  front("nur halb runter", { low: 76 }, (a) => a.reps.length === 5 && same(keys(a), ["shallow"]) && a.reps.every((r) => r.score < 85));
+  front("leicht nach vorn gelehnt ist kein Fehler", { tops: [172, 148, 148, 148, 172] }, clean5);
   front("zu schnell", { down: 8 }, (a) => a.reps.length === 5 && same(keys(a), ["too_fast"]));
   // Test vom 16.12.: Arme ab der 3. Wdh. oben nicht mehr gestreckt. Drei Wdh. fehlten, und das Absenken wurde mit bis zu 4,9 s gemessen.
   front("Arme oben nicht gestreckt", { low: 45, reps: 7, tops: [172, 172, 138, 130, 134, 105, 172] }, (a) => a.reps.length === 7 && same(keys(a), ["no_lockout"])

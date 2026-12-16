@@ -54,11 +54,16 @@ export const PUSHUP_T = {
     standHipDrop: 0.8,           // darüber: aufgestanden
     minElbow: 140,               // Arme in der Startposition gestreckt (Ellbogenwinkel im Bild, Mittel beider Arme)
     handStill: 0.15,             // Hände bleiben beim Start am Boden (rel. Armlänge)
+    reachStill: 0.06,            // so viel darf sich der Abstand Schulter–Hand beim Start ändern
     handsMoved: 0.45,            // darüber: Hände weggenommen / umgesetzt
     downElbow: 130, armElbow: 140, upElbow: 148,
     topElbow: 170,               // gestreckter Arm entspricht diesem Winkel
-    // Strecken der Arme oben. Nahe der Streckung ändert sich der Abstand Schulter-Hand kaum, deshalb gröber als von der Seite
-    lockout: { ideal: 160, minor: 150, major: 135 },
+    // Strecken der Arme oben. Nahe der Streckung ändert sich der Abstand Schulter-Hand kaum (5 % weniger = schon 143°),
+    // und so viel macht auch ein kleines Vor- oder Zurücklehnen aus. Deshalb deutlich gröber als von der Seite.
+    lockout: { ideal: 152, minor: 140, major: 125 },
+    // Tiefe: Unten zeigt der Oberarm nach hinten, sichtbar bleibt fast nur der Unterarm. 90° im Ellbogen entsprechen
+    // deshalb etwa 57° hier (gute Videos: 18–46°).
+    depth: { ideal: 57, minor: 65, major: 85 },
     lostMs: 200,                 // Person am tiefsten Punkt länger verloren: Tiefe nicht bewerten
   },
 };
@@ -141,7 +146,7 @@ export class PushupAnalyzer {
       // Kopf nicht im Bild -> nicht prüfen. Mit der kürzeren Linie (bis zum Knie) auf die volle Körperlänge umrechnen.
       earDev: inFrame(lm[L ? 7 : 8], EDGE) ? dev(ear) * (end === "knee" ? KNEE_ALONG : 1) : null,
       torsoLen: dist(sh, hip) || 1e-3,
-      meter: (170 - elbow) / (170 - PUSHUP_T.targetElbow),
+      meter: (170 - elbow) / (170 - (front ? PUSHUP_T.front.depth.ideal : PUSHUP_T.targetElbow)),
     };
   }
 
@@ -249,7 +254,8 @@ export class PushupAnalyzer {
     if (this._frontStart(f)) {
       this.setupCount = 0;
       const r = this.frontRun;
-      if (!r || dist(r.hands, a.hands) > T.front.handStill * a.len) this.frontRun = { t: tMs, hands: a.hands, list: [a] };
+      // Hände still und Abstand Schulter–Hand gleich bleibend: sonst geht die Person gerade erst in Position
+      if (!r || dist(r.hands, a.hands) > T.front.handStill * a.len || Math.abs(a.reach / r.list[0].reach - 1) > T.front.reachStill) this.frontRun = { t: tMs, hands: a.hands, list: [a] };
       else r.list.push(a);
       if (this._held(this.frontRun.list.length, tMs - this.frontRun.t)) return this._startFront(this.frontRun.list);
       return { status: "calibrating", message: "Von vorn erkannt – Arme kurz gestreckt halten …" };
@@ -298,7 +304,10 @@ export class PushupAnalyzer {
     }
     // Erst zählen, wenn die Arme einmal gestreckt waren (das Video kann mitten in der Bewegung anfangen)
     Object.assign(this, { armed: false, topElbow: 0 });
+    // Armlänge dabei nicht nachführen: Beim In-Position-Gehen ist man oft näher an der Kamera, die Arme wirken dann länger.
+    this.replaying = true;
     for (const { f, t } of items.slice(from)) if (this._visible(f) && this._inPosition(f)) this._track(f, t, 0);
+    this.replaying = false;
     if (!all && this.state !== "up") { this.state = "up"; this.rep = null; }
     // Der Nachlauf endet in der Startposition
     if (!all) { this.armed = true; this.lastLow = null; this.topElbow = this.base.view === "side" ? items.at(-1).f.elbow : PUSHUP_T.front.topElbow; }
@@ -316,7 +325,7 @@ export class PushupAnalyzer {
     // Nur erwähnen, wenn es wirklich eine Wiederholung war: Beim Aufstehen beugt man die Arme auch ein Stück.
     if (last.elbow < done.minElbow + 20) {
       const usual = this.reps.map((r) => r.metrics.minElbow).filter(Number.isFinite);
-      this.unfinishedRep = done.minElbow < Math.max(PUSHUP_T.depth.minor, usual.length ? median(usual) + 15 : 0);
+      this.unfinishedRep = done.minElbow < Math.max((this.base.view === "front" ? PUSHUP_T.front : PUSHUP_T).depth.minor, usual.length ? median(usual) + 15 : 0);
       return;
     }
     this._finishRep(done, last.t);
@@ -366,7 +375,7 @@ export class PushupAnalyzer {
     }
 
     if (this.state === "up") {
-      if (front && !off) this._followReach(f.arms);
+      if (front && !off && !this.replaying) this._followReach(f.arms);
       this.topElbow = Math.max(this.topElbow, f.elbow);
       this.between.push({ t: tMs, ...f });
       if (this.between.length > 45) this.between.shift();
@@ -427,7 +436,7 @@ export class PushupAnalyzer {
 
   /** Von vorn sieht man nur die Arme: Tiefe, Strecken und Tempo. */
   _evaluateFront(rep, endT) {
-    const T = PUSHUP_T, I = T.ideal, fr = rep.frames;
+    const T = PUSHUP_T, I = T.ideal, D = T.front.depth, fr = rep.frames;
     const lowest = fr.reduce((k, x, i) => (x.elbow < fr[k].elbow ? i : k), 0);
     const near = fr.slice(Math.max(0, lowest - 2), lowest + 3);
     const m = {
@@ -438,12 +447,12 @@ export class PushupAnalyzer {
       durationSec: (endT - rep.start) / 1000,
     };
     const issues = [];
-    if (m.minElbow != null && m.minElbow > T.depth.minor) issues.push({ key: "shallow", severity: m.minElbow > T.depth.major ? "major" : "minor", value: m.minElbow });
+    if (m.minElbow != null && m.minElbow > D.minor) issues.push({ key: "shallow", severity: m.minElbow > D.major ? "major" : "minor", value: m.minElbow });
     const lock = T.front.lockout;
     if (m.topElbow < lock.minor) issues.push({ key: "no_lockout", severity: m.topElbow < lock.major ? "major" : "minor", value: m.topElbow });
     if (m.descentSec < T.tooFastSec) issues.push({ key: "too_fast", severity: "minor", value: m.descentSec });
     const { score, points } = scoreFrom([
-      { key: "shallow", minus: penalty(m.minElbow, { ideal: I.minElbow, minor: T.depth.minor, major: T.depth.major }) },
+      { key: "shallow", minus: penalty(m.minElbow, D) },
       { key: "no_lockout", minus: penalty(m.topElbow, lock) },
       { key: "too_fast", minus: penalty(m.descentSec, { ideal: I.descentSec, minor: T.tooFastSec, major: I.descentMajor }) },
     ]);

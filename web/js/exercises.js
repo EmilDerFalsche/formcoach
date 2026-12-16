@@ -7,6 +7,8 @@ import { ISSUE_JOINTS as SQUAT_JOINTS } from "./pose.js";
 
 const deg = (v) => `${Math.round(v)}°`;
 const fin = (v) => typeof v === "number" && Number.isFinite(v);
+/** Liegestütz von vorn: Um wie viel % der Armlänge sind die Schultern unten näher an den Händen? */
+const lowered = (m) => Math.round((1 - Math.sin((m.minElbow * Math.PI) / 360)) * 100);
 
 // ---------- Liegestütz ----------
 const PUSHUP_ISSUES = {
@@ -31,7 +33,7 @@ const PUSHUP_ISSUES = {
   no_lockout: {
     title: "Arme oben nicht gestreckt",
     detail: "Zwischen den Wiederholungen streckst du die Arme nicht ganz durch.",
-    cue: "Oben ganz strecken",
+    cue: "Vor dem Absenken ganz strecken", // kommt beim Hochkommen, gemeint ist die Streckung davor
     tip: "Drück dich am Ende jeder Wiederholung vollständig hoch, bis die Arme gestreckt sind – so trainierst du die volle Bewegung.",
   },
   head_drop: {
@@ -246,7 +248,7 @@ export const EXERCISES = {
     metricLines: (r) => {
       const m = r.metrics;
       return [
-        fin(m.minElbow) && `Ellbogen unten: ${deg(m.minElbow)} (Ziel ≤ 90–100°)`,
+        fin(m.minElbow) && (m.hipDev == null ? `Schultern abgesenkt: ${lowered(m)} % der Armlänge (Ziel etwa 50 %)` : `Ellbogen unten: ${deg(m.minElbow)} (Ziel ≤ 90–100°)`),
         fin(m.topElbow) && `Ellbogen oben: ${deg(m.topElbow)}`,
         fin(m.hipDev) && `Hüfte: ${Math.abs(m.hipDev) < 0.045 ? "in Linie, gut" : m.hipDev > 0 ? `${Math.round(m.hipDev * 100)} % durchgehangen` : `${Math.round(-m.hipDev * 100)} % zu hoch`}`,
         fin(m.descentSec) && `Absenken: ${m.descentSec.toFixed(1)} s · gesamt ${m.durationSec.toFixed(1)} s`,
@@ -352,7 +354,7 @@ Object.assign(SQUAT_ISSUES.too_fast, {
   why: "Kontrolliertes Absenken verbessert die Technik und hält die Muskeln unter Spannung.",
 });
 Object.assign(PUSHUP_ISSUES.shallow, {
-  seen: (m) => `Deine Ellbogen beugten sich nur bis ${deg(m.minElbow)}. Ziel: 90° oder weniger.`,
+  seen: (m) => (m.hipDev == null ? `Deine Schultern senkten sich nur um ${lowered(m)} % der Armlänge. Ziel: etwa die Hälfte.` : `Deine Ellbogen beugten sich nur bis ${deg(m.minElbow)}. Ziel: 90° oder weniger.`),
   why: "Erst in der Tiefe arbeiten Brust und Trizeps über den vollen Bewegungsumfang.",
 });
 Object.assign(PUSHUP_ISSUES.hip_sag, {
@@ -364,7 +366,7 @@ Object.assign(PUSHUP_ISSUES.hip_pike, {
   why: "Mit hohem Po verlagert sich das Gewicht auf die Schultern und die Brust trainiert weniger mit.",
 });
 Object.assign(PUSHUP_ISSUES.no_lockout, {
-  seen: (m) => `Oben waren deine Arme nur auf ${deg(m.topElbow)} gestreckt. Ziel: über 160°.`,
+  seen: (m) => `Vor dem Absenken waren deine Arme nur auf ${deg(m.topElbow)} gestreckt. Ziel: über ${m.hipDev == null ? 150 : 160}°.`,
   why: "Volle Streckung oben gehört zur kompletten Wiederholung und trainiert die Schulterstabilität.",
 });
 Object.assign(PUSHUP_ISSUES.head_drop, {
@@ -390,10 +392,10 @@ fine(SQUAT_ISSUES, {
   too_fast: (m) => `Du hast dich in ${sec(m.descentSec)} abgesenkt, ideal ist mindestens 1 s. Etwas langsamer runtergehen.`,
 });
 fine(PUSHUP_ISSUES, {
-  shallow: (m) => `Deine Ellbogen beugten sich bis ${deg(m.minElbow)}, ideal sind 85° oder weniger. Noch ein kleines Stück tiefer gehen.`,
+  shallow: (m) => m.hipDev == null ? `Deine Schultern senkten sich um ${lowered(m)} % der Armlänge, ideal ist die Hälfte. Noch ein kleines Stück tiefer gehen.` : `Deine Ellbogen beugten sich bis ${deg(m.minElbow)}, ideal sind 85° oder weniger. Noch ein kleines Stück tiefer gehen.`,
   hip_sag: () => "Deine Hüfte lag etwas unter der Linie von der Schulter zum Fuß. Bauch und Po noch mehr anspannen.",
   hip_pike: () => "Deine Hüfte lag etwas über der Linie von der Schulter zum Fuß. Die Hüfte minimal tiefer halten.",
-  no_lockout: (m) => `Oben waren deine Arme auf ${deg(m.topElbow)} gestreckt, ideal sind mindestens ${m.hipDev == null ? 160 : 168}°. Oben ganz durchstrecken.`,
+  no_lockout: (m) => `Oben waren deine Arme auf ${deg(m.topElbow)} gestreckt, ideal sind mindestens ${m.hipDev == null ? 152 : 168}°. Oben ganz durchstrecken.`,
   head_drop: () => "Dein Kopf war etwas unter der Körperlinie. Den Nacken lang lassen und leicht nach vorne schauen.",
   too_fast: (m) => `Du hast dich in ${sec(m.descentSec)} abgesenkt, ideal sind mindestens 0,8 s. Etwas langsamer runtergehen.`,
 });
